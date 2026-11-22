@@ -224,27 +224,44 @@ def display_program_title_for_enrollment(
     enrollment: dict,
     participants: Optional[List[dict]] = None,
     catalog_item: Optional[dict] = None,
+    *,
+    programs_by_id: Optional[Dict[str, dict]] = None,
 ) -> str:
-    """Label for admin/reporting: Home Coming cart title on participants wins over catalog program name."""
+    """Label for admin/reporting; joins every program in cart / portal checkout."""
+    from utils.enrollment_cart_programs import collect_program_titles_from_enrollment, format_program_titles
+
+    enr = dict(enrollment or {})
+    if participants is not None:
+        enr = {**enr, "participants": participants}
     et = _clean_str(enrollment.get("item_title"))
-    cat = _clean_str((catalog_item or {}).get("title"))
-    pool = participants if participants is not None else enrollment.get("participants")
-    titles: List[str] = []
-    if isinstance(pool, list):
-        for p in pool:
-            if not isinstance(p, dict):
-                continue
-            t = _clean_str(_scalar_field(p, "program_title", "programTitle"))
-            if t:
-                titles.append(t)
+    if et and "home coming" in et.lower():
+        n_raw = enrollment.get("checkout_emi_months_covered")
+        if n_raw not in (None, ""):
+            try:
+                n = int(str(n_raw).strip())
+                if n >= 1:
+
+                    def _ord(v: int) -> str:
+                        if 10 <= (v % 100) <= 20:
+                            suffix = "th"
+                        else:
+                            suffix = {1: "st", 2: "nd", 3: "rd"}.get(v % 10, "th")
+                        return f"{v}{suffix}"
+
+                    return f"Home Coming Package · {_ord(n)} EMI"
+            except (TypeError, ValueError):
+                pass
+        return et
+
+    titles = collect_program_titles_from_enrollment(enr, programs_by_id=programs_by_id)
     for t in titles:
         if "home coming" in t.lower():
             return t
-    if et:
-        return et
-    if titles:
-        return titles[0]
-    return cat
+    joined = format_program_titles(titles)
+    if joined:
+        return joined
+    cat = _clean_str((catalog_item or {}).get("title"))
+    return cat or et
 
 
 def _format_age_for_report(val: Any) -> str:
@@ -1388,7 +1405,9 @@ def build_participant_report_rows(
         amt, cur = _payment_amount_currency(e, txn)
         inv = _clean_str((txn or {}).get("invoice_number")) or _clean_str(e.get("invoice_number"))
         participants = _merge_participants_for_report(e, txn)
-        raw_program = display_program_title_for_enrollment(e, participants, None)
+        raw_program = display_program_title_for_enrollment(
+            e, participants, None, programs_by_id=programs_by_id
+        )
         program = _normalize_hc_year_separator_in_title(
             _program_title_without_batch_suffix(raw_program) or raw_program
         )
@@ -2764,12 +2783,28 @@ async def list_enrollments():
     from utils.india_program_razorpay_plink import backfill_india_plink_checkout_orphans
     from utils.razorpay_india_reconcile import reconcile_india_landing_razorpay_checkouts
     from utils.enrollment_email_backfill import backfill_paid_enrollment_emails
+    from utils.enrollment_cart_programs import (
+        collect_program_titles_from_enrollment,
+        program_ids_for_title_lookup,
+    )
 
     await backfill_payment_link_enrollments(db, limit=200)
     await reconcile_india_landing_razorpay_checkouts(db, limit=200)
     await backfill_india_plink_checkout_orphans(db, limit=200)
     await backfill_paid_enrollment_emails(db, limit=40)
     enrollments = await db.enrollments.find({}, {"_id": 0}).sort("created_at", -1).to_list(5000)
+    prog_ids: List[str] = []
+    for e in enrollments:
+        for pid in program_ids_for_title_lookup(e):
+            if pid not in prog_ids:
+                prog_ids.append(pid)
+    programs_by_id: Dict[str, dict] = {}
+    if prog_ids:
+        for p in await db.programs.find(
+            {"id": {"$in": prog_ids[:800]}},
+            {"_id": 0, "id": 1, "title": 1},
+        ).to_list(len(prog_ids)):
+            programs_by_id[p["id"]] = p
     eids = [e.get("id") for e in enrollments if e.get("id")]
     by_e = await _transactions_grouped_by_enrollment(eids)
     stripe_key = await get_stripe_api_key()
@@ -2797,7 +2832,12 @@ async def list_enrollments():
         if txn and txn.get("invoice_number"):
             e["invoice_number"] = txn["invoice_number"]
         merged_pp = _merge_participants_for_report(e, txn)
-        resolved_title = display_program_title_for_enrollment(e, merged_pp, None)
+        cart_titles = collect_program_titles_from_enrollment(e, programs_by_id=programs_by_id)
+        if cart_titles:
+            e["cart_program_titles"] = cart_titles
+        resolved_title = display_program_title_for_enrollment(
+            e, merged_pp, None, programs_by_id=programs_by_id
+        )
         if resolved_title:
             e["item_title"] = resolved_title
     return enrollments

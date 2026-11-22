@@ -217,6 +217,16 @@ function enrollmentOriginKey(originish) {
 }
 
 /** Stripe vs India page vs India QR (plus dashboard / admin pay link). */
+function enrollmentProgramTitles(e) {
+  if (Array.isArray(e?.cart_program_titles) && e.cart_program_titles.length > 0) {
+    return e.cart_program_titles.filter(Boolean);
+  }
+  const joined = (e?.item_title || '').trim();
+  if (!joined) return [];
+  const parts = joined.split(' · ').map((s) => s.trim()).filter(Boolean);
+  return parts.length > 0 ? parts : [joined];
+}
+
 function checkoutChannelKey(rowOrEnrollment) {
   const ch = String(rowOrEnrollment?.checkout_channel || '').toLowerCase();
   if (ch) return ch;
@@ -2127,7 +2137,25 @@ const EnrollmentsTab = () => {
                                       PAY LINK
                                     </span>
                                   )}
-                                  <p className="text-gray-800 leading-snug line-clamp-2" title={e.item_title || ''}>{e.item_title || '-'}</p>
+                                  {(() => {
+                                    const titles = enrollmentProgramTitles(e);
+                                    if (titles.length > 1) {
+                                      return (
+                                        <div className="text-left space-y-0.5" title={titles.join(' · ')}>
+                                          {titles.map((t, ti) => (
+                                            <p key={`${e.id}-prog-${ti}`} className="text-gray-800 leading-snug line-clamp-2 text-[9px] sm:text-[10px]">
+                                              {ti + 1}. {t}
+                                            </p>
+                                          ))}
+                                        </div>
+                                      );
+                                    }
+                                    return (
+                                      <p className="text-gray-800 leading-snug line-clamp-2" title={titles[0] || e.item_title || ''}>
+                                        {titles[0] || e.item_title || '-'}
+                                      </p>
+                                    );
+                                  })()}
                                 </div>
                                 {isSponsor && e._anonymous && (
                                   <p className="text-[9px] text-blue-500 mt-0.5">Anonymous</p>
@@ -2246,6 +2274,16 @@ const EnrollmentsTab = () => {
                             </div>
                           ) : (
                           <div className="space-y-3">
+                          {enrollmentProgramTitles(e).length > 1 && (
+                            <div className="rounded-lg border border-violet-200 bg-violet-50/60 px-3 py-2 text-[10px]">
+                              <span className="text-violet-800 font-semibold block mb-1">Programs in this checkout</span>
+                              <ul className="list-disc pl-4 space-y-0.5 text-gray-800">
+                                {enrollmentProgramTitles(e).map((t, ti) => (
+                                  <li key={`${e.id}-cart-prog-${ti}`}>{t}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-[10px]">
                             <div><span className="text-gray-400 block">Enrollment ID</span><span className="font-mono">{e.id}</span></div>
                             <div><span className="text-gray-400 block">Checkout channel</span>{checkoutChannelLabel(e)}</div>
@@ -2293,6 +2331,9 @@ const EnrollmentsTab = () => {
                                 {e.participants.map((p, pi) => (
                                   <div key={pi} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] bg-white rounded px-2 py-1 border">
                                     <span className="font-medium text-gray-900">{p.name || '-'}</span>
+                                    {(p.program_title || p.programTitle) && (
+                                      <span className="text-violet-800 font-medium">{p.program_title || p.programTitle}</span>
+                                    )}
                                     {p.age != null && p.age !== '' && <span className="text-gray-500">Age {p.age}</span>}
                                     <span className="text-gray-500">{p.email || ''}</span>
                                     <span className="text-gray-500">Ph {p.phone || '—'}</span>

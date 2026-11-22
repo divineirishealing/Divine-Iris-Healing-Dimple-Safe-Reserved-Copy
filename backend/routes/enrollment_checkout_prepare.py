@@ -670,10 +670,18 @@ async def enrollment_checkout_prepare(
             item_set["home_coming_pay_installment_n"] = max(0, int(inst_raw))
         except (TypeError, ValueError):
             pass
+    cart_persist: Dict[str, Any] = {}
+    raw_cart = getattr(data, "cart_items", None) or []
+    if raw_cart:
+        from utils.enrollment_cart_programs import hydrate_cart_items_titles
+
+        cart_persist["cart_items"] = await hydrate_cart_items_titles(db, raw_cart)
+    enroll_set = {**item_set, **cart_persist}
     await db.enrollments.update_one(
         {"id": enrollment_id},
-        {"$set": item_set},
+        {"$set": {**enroll_set, "updated_at": datetime.now(timezone.utc).isoformat()}},
     )
+    enrollment = {**enrollment, **enroll_set}
 
     from utils.session_booking import resolve_session_booking_fields
 

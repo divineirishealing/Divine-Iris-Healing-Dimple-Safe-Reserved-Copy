@@ -377,6 +377,14 @@ async def insert_enrollment_from_profile(profile: ProfileData, request: Request,
     if session_booking_rows:
         enrollment.update(session_booking_document_fields(session_booking_rows))
 
+    if profile.portal_cart_lines:
+        enrollment["portal_cart_lines"] = [
+            ln.model_dump(mode="python") if hasattr(ln, "model_dump") else dict(ln)
+            for ln in profile.portal_cart_lines
+        ]
+    if profile.portal_cart_currency:
+        enrollment["portal_cart_currency"] = (profile.portal_cart_currency or "").strip().lower()
+
     await db.enrollments.insert_one(enrollment)
     try:
         await ensure_client_from_enrollment_lead(enrollment)
