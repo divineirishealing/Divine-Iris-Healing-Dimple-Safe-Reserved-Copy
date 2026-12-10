@@ -2836,7 +2836,9 @@ async def list_enrollments():
         cart_titles = collect_program_titles_from_enrollment(e, programs_by_id=programs_by_id)
         if cart_titles:
             e["cart_program_titles"] = cart_titles
-        pricing_lines = cart_pricing_lines_for_enrollment(e, txn, programs_by_id=programs_by_id)
+        pricing_lines = await cart_pricing_lines_for_enrollment(
+            db, e, txn, programs_by_id=programs_by_id, persist_recomputed=True
+        )
         if pricing_lines:
             e["cart_pricing_lines"] = pricing_lines
         resolved_title = display_program_title_for_enrollment(

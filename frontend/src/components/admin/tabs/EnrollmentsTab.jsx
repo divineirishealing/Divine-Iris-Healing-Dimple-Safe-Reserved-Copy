@@ -2397,7 +2397,7 @@ const EnrollmentsTab = () => {
                                           (row.program_title && row.program_title === (p.program_title || p.programTitle))
                                           || (p.program_id && row.program_id === p.program_id),
                                       );
-                                      if (!pl || pl.unit_price == null) return null;
+                                      if (!pl || pl.estimated || pl.unit_price == null) return null;
                                       return (
                                         <span className="text-gray-700 tabular-nums">
                                           {formatCartMoney(pl.unit_price, pl.currency || currency)}/seat

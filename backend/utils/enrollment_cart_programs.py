@@ -178,19 +178,40 @@ def _fallback_pricing_from_participants(
     return out
 
 
-def cart_pricing_lines_for_enrollment(
+async def cart_pricing_lines_for_enrollment(
+    db,
     enrollment: dict,
     txn: Optional[dict] = None,
     *,
     programs_by_id: Optional[Dict[str, dict]] = None,
+    persist_recomputed: bool = False,
 ) -> List[dict]:
-    """Per-program line amounts for admin (stored breakdown, cart_items, or seat-weighted estimate)."""
+    """Per-program booked amounts (portal quote / cart line — never equal-split of checkout total)."""
     if not enrollment:
         return []
 
     stored = enrollment.get("portal_cart_checkout_breakdown")
     if isinstance(stored, list) and stored:
         return [_norm_pricing_line(x) for x in stored if isinstance(x, dict)]
+
+    if (
+        enrollment.get("portal_cart_lines")
+        or enrollment.get("dashboard_mixed_total") is not None
+        or enrollment.get("dashboard_checkout_ready")
+    ):
+        from routes.student import portal_cart_breakdown_for_enrollment
+
+        rows = await portal_cart_breakdown_for_enrollment(enrollment)
+        if rows:
+            if persist_recomputed and db is not None and enrollment.get("id"):
+                try:
+                    await db.enrollments.update_one(
+                        {"id": enrollment["id"]},
+                        {"$set": {"portal_cart_checkout_breakdown": rows}},
+                    )
+                except Exception:
+                    pass
+            return [_norm_pricing_line(x) for x in rows]
 
     from_cart: List[dict] = []
     cur_hint = str(
@@ -231,6 +252,10 @@ def cart_pricing_lines_for_enrollment(
         )
     if from_cart:
         return from_cart
+
+    # Multi-program public cart without stored lines: do not guess per-seat from total ÷ headcount.
+    if enrollment.get("portal_cart_lines") or len(collect_program_titles_from_enrollment(enrollment, programs_by_id=programs_by_id)) > 1:
+        return []
 
     return _fallback_pricing_from_participants(enrollment, txn)
 

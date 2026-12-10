@@ -2339,22 +2339,29 @@ async def get_enrollment_prefill(user: dict = Depends(get_current_student_user))
     return {"self": self_data, "immediate_family": family, "other_guests": other_guests}
 
 
-async def _portal_combined_dashboard_quotes(
-    user: dict, profile: ProfileData
-) -> Optional[Tuple[float, str, List[dict]]]:
-    """Per-program dashboard quotes plus cart total (same basis as GET /dashboard-quote)."""
-    lines = profile.portal_cart_lines
-    if not lines:
-        return None
-    client_id = user.get("client_id")
-    if not client_id:
-        return None
-    client = await _student_client_row_with_expiry(client_id)
+def _portal_cart_line_field(line: Any, key: str, default: Any = None) -> Any:
+    if isinstance(line, dict):
+        return line.get(key, default)
+    return getattr(line, key, default)
+
+
+async def _portal_breakdown_for_cart_line_dicts(
+    client_id: str,
+    cart_lines: List[dict],
+    currency: str,
+    *,
+    strict_guest_ids: bool = True,
+) -> List[dict]:
+    """Dashboard quote per cart line (same logic as Divine Cart checkout)."""
+    cid = (client_id or "").strip()
+    if not cid or not cart_lines:
+        return []
+    client = await _student_client_row_with_expiry(cid)
     sub = client.get("subscription") or {}
     annual_dashboard_access = _annual_dashboard_access(client)
     portal_cohort_batch = await _resolve_portal_cohort_batch_id(client)
-    hp_ids = await _household_peer_ids_for_pricing(client_id, client)
-    cur = (profile.portal_cart_currency or "aed").strip().lower()
+    hp_ids = await _household_peer_ids_for_pricing(cid, client)
+    cur = (currency or "aed").strip().lower()
     settings_doc = await db.site_settings.find_one(
         {"id": "site_settings"},
         {
@@ -2368,23 +2375,28 @@ async def _portal_combined_dashboard_quotes(
             "dashboard_sacred_home_annual_program_id": 1,
         },
     ) or {}
-    fam_all = await _all_dashboard_guest_rows_with_household(client_id, client, for_payment=True)
+    fam_all = await _all_dashboard_guest_rows_with_household(cid, client, for_payment=True)
     fam_by_id = {str(m.get("id")) for m in fam_all if m.get("id")}
     fam_by_row = {str(m.get("id")): m for m in fam_all if m.get("id")}
     inc_cfg = settings_doc.get("annual_package_included_program_ids")
-    total = 0.0
     line_breakdown: List[dict] = []
-    for line in lines:
-        pid = str(line.program_id).strip()
+    for line in cart_lines:
+        pid = str(_portal_cart_line_field(line, "program_id") or "").strip()
         if not pid:
             continue
         program = await db.programs.find_one({"id": pid}, {"_id": 0})
         if not program:
-            raise HTTPException(status_code=400, detail=f"Unknown program in cart: {pid}")
-        id_list = [str(x).strip() for x in (line.family_member_ids or []) if str(x).strip()]
+            if strict_guest_ids:
+                raise HTTPException(status_code=400, detail=f"Unknown program in cart: {pid}")
+            continue
+        raw_ids = _portal_cart_line_field(line, "family_member_ids") or []
+        id_list = [str(x).strip() for x in raw_ids if str(x).strip()]
         for i in id_list:
             if i not in fam_by_id:
-                raise HTTPException(status_code=400, detail="Unknown guest id in portal cart")
+                if strict_guest_ids:
+                    raise HTTPException(status_code=400, detail="Unknown guest id in portal cart")
+                id_list = [x for x in id_list if x in fam_by_id]
+                break
         included = _portal_included_in_annual_package(program, inc_cfg, sub, client)
         if id_list:
             resolved_rows = [fam_by_row[i] for i in id_list if i in fam_by_row]
@@ -2398,12 +2410,13 @@ async def _portal_combined_dashboard_quotes(
             )
         else:
             imm_plain, imm_peer, ext_fc = 0, 0, 0
-            resolved_rows = []
         if included:
             include_self = False
         else:
-            include_self = bool(line.booker_joins)
-        merge_tier = _coalesce_tier_index_for_flagship_portal(program, line.tier_index)
+            include_self = bool(_portal_cart_line_field(line, "booker_joins", True))
+        merge_tier = _coalesce_tier_index_for_flagship_portal(
+            program, _portal_cart_line_field(line, "tier_index", 0)
+        )
         ao, fo, eo, _batch_for_line = _merged_portal_offers_for_payer(
             annual_dashboard_access,
             pid,
@@ -2442,7 +2455,7 @@ async def _portal_combined_dashboard_quotes(
             participant_count=qc,
         )
         line_amt = round(float(pricing.get("total") or 0), 2)
-        total += line_amt
+        seats = max(1, int(qc or 1))
         line_breakdown.append(
             {
                 "program_id": pid,
@@ -2451,10 +2464,115 @@ async def _portal_combined_dashboard_quotes(
                 "participant_count": int(qc or 0),
                 "amount": line_amt,
                 "currency": cur,
-                "unit_price": round(line_amt / max(1, int(qc or 1)), 2),
+                "unit_price": round(line_amt / seats, 2),
             }
         )
-    return round(total, 2), cur, line_breakdown
+    return line_breakdown
+
+
+def _normalize_guest_name(name: str) -> str:
+    return " ".join((name or "").strip().lower().split())
+
+
+def _infer_portal_cart_lines_from_participants(enrollment: dict, client: dict) -> List[dict]:
+    """Rebuild cart lines for legacy enrollments (before portal_cart_lines was persisted)."""
+    participants = [p for p in (enrollment.get("participants") or []) if isinstance(p, dict)]
+    if not participants:
+        return []
+    booker_email = (enrollment.get("booker_email") or "").strip().lower()
+    guest_ids_by_name: Dict[str, str] = {}
+
+    def remember(nm: str, gid: str) -> None:
+        key = _normalize_guest_name(nm)
+        if key and gid:
+            guest_ids_by_name[key] = gid
+
+    self_row = (client.get("self") or {}) if isinstance(client, dict) else {}
+    remember(self_row.get("name") or enrollment.get("booker_name") or "", str(client.get("id") or ""))
+    for bucket in ("immediate_family", "other_guests", "family"):
+        for g in (client.get(bucket) or []):
+            if not isinstance(g, dict):
+                continue
+            gid = str(g.get("id") or "").strip()
+            remember(g.get("name") or "", gid)
+
+    by_program: Dict[str, dict] = {}
+    for p in participants:
+        pid = str(p.get("program_id") or "").strip()
+        if not pid:
+            continue
+        row = by_program.setdefault(
+            pid,
+            {"program_id": pid, "tier_index": int(p.get("tier_index") or 0), "family_member_ids": [], "booker_joins": False},
+        )
+        pem = (p.get("email") or "").strip().lower()
+        if booker_email and pem == booker_email:
+            row["booker_joins"] = True
+            continue
+        pname = _normalize_guest_name(p.get("name") or "")
+        gid = guest_ids_by_name.get(pname)
+        if gid and gid not in row["family_member_ids"]:
+            row["family_member_ids"].append(gid)
+    return list(by_program.values())
+
+
+async def portal_cart_breakdown_for_enrollment(enrollment: dict) -> List[dict]:
+    """Re-quote dashboard cart lines for admin (booked seat prices, not checkout average)."""
+    lines = list(enrollment.get("portal_cart_lines") or [])
+    if not lines:
+        if enrollment.get("dashboard_mixed_total") is None and not enrollment.get("dashboard_checkout_ready"):
+            return []
+    cur = (
+        enrollment.get("portal_cart_currency")
+        or enrollment.get("dashboard_mixed_currency")
+        or enrollment.get("currency")
+        or "aed"
+    )
+    client_id = (enrollment.get("client_id") or enrollment.get("portal_client_id") or "").strip()
+    if not client_id:
+        email = (enrollment.get("booker_email") or "").strip().lower()
+        if email:
+            user_doc = await db.users.find_one({"email": email}, {"_id": 0, "client_id": 1})
+            client_id = (user_doc or {}).get("client_id") or ""
+    if not client_id:
+        return []
+    client = await _student_client_row_with_expiry(client_id)
+    if not lines:
+        lines = _infer_portal_cart_lines_from_participants(enrollment, client)
+    if not lines:
+        return []
+    try:
+        return await _portal_breakdown_for_cart_line_dicts(
+            client_id,
+            [x for x in lines if isinstance(x, dict)],
+            str(cur),
+            strict_guest_ids=False,
+        )
+    except Exception as exc:
+        logger.warning("portal_cart_breakdown_for_enrollment %s: %s", enrollment.get("id"), exc)
+        return []
+
+
+async def _portal_combined_dashboard_quotes(
+    user: dict, profile: ProfileData
+) -> Optional[Tuple[float, str, List[dict]]]:
+    """Per-program dashboard quotes plus cart total (same basis as GET /dashboard-quote)."""
+    lines = profile.portal_cart_lines
+    if not lines:
+        return None
+    client_id = user.get("client_id")
+    if not client_id:
+        return None
+    cur = (profile.portal_cart_currency or "aed").strip().lower()
+    cart_dicts = [
+        ln.model_dump(mode="python") if hasattr(ln, "model_dump") else dict(ln)
+        for ln in lines
+    ]
+    line_breakdown = await _portal_breakdown_for_cart_line_dicts(
+        str(client_id), cart_dicts, cur, strict_guest_ids=True
+    )
+    total = round(sum(float(x.get("amount") or 0) for x in line_breakdown), 2)
+    return total, cur, line_breakdown
 
 
 async def _portal_combined_dashboard_total(user: dict, profile: ProfileData) -> Optional[Tuple[float, str]]:
