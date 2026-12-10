@@ -8,7 +8,7 @@ import { Lock, Eye, EyeOff } from 'lucide-react';
 const API = `${process.env.REACT_APP_BACKEND_URL || ''}/api`;
 
 const AdminLogin = ({ onLogin }) => {
-  const [username, setUsername] = useState('');
+  const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
@@ -19,7 +19,10 @@ const AdminLogin = ({ onLogin }) => {
     setLoading(true);
     setError('');
     try {
-      const res = await axios.post(`${API}/admin/clients/login`, { username, password });
+      const res = await axios.post(`${API}/admin/clients/login`, {
+        username: (username || '').trim(),
+        password: (password || '').trim(),
+      });
       if (res.data?.success && res.data.token) {
         localStorage.setItem('admin_token', res.data.token);
         onLogin(true);
@@ -42,7 +45,7 @@ const AdminLogin = ({ onLogin }) => {
             </div>
           </div>
           <CardTitle className="text-xl font-serif">Divine Iris Healing</CardTitle>
-          <p className="text-xs text-gray-500">Admin Panel</p>
+          <p className="text-xs text-gray-500">Admin Panel · username is <strong>admin</strong></p>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-3">

@@ -227,6 +227,20 @@ function enrollmentProgramTitles(e) {
   return parts.length > 0 ? parts : [joined];
 }
 
+function formatCartMoney(amount, currency) {
+  if (amount == null || Number.isNaN(Number(amount))) return '—';
+  const cur = String(currency || '').toLowerCase();
+  const sym = { aed: 'AED ', usd: '$', inr: '₹', eur: '€', gbp: '£' }[cur] || `${cur.toUpperCase()} `;
+  return `${sym}${Number(amount).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
+}
+
+function enrollmentCartPricingLines(e) {
+  if (Array.isArray(e?.cart_pricing_lines) && e.cart_pricing_lines.length > 0) {
+    return e.cart_pricing_lines;
+  }
+  return [];
+}
+
 function checkoutChannelKey(rowOrEnrollment) {
   const ch = String(rowOrEnrollment?.checkout_channel || '').toLowerCase();
   if (ch) return ch;
@@ -2274,14 +2288,57 @@ const EnrollmentsTab = () => {
                             </div>
                           ) : (
                           <div className="space-y-3">
-                          {enrollmentProgramTitles(e).length > 1 && (
+                          {(enrollmentCartPricingLines(e).length > 0 || enrollmentProgramTitles(e).length > 1) && (
                             <div className="rounded-lg border border-violet-200 bg-violet-50/60 px-3 py-2 text-[10px]">
                               <span className="text-violet-800 font-semibold block mb-1">Programs in this checkout</span>
-                              <ul className="list-disc pl-4 space-y-0.5 text-gray-800">
-                                {enrollmentProgramTitles(e).map((t, ti) => (
-                                  <li key={`${e.id}-cart-prog-${ti}`}>{t}</li>
-                                ))}
-                              </ul>
+                              {enrollmentCartPricingLines(e).length > 0 ? (
+                                <table className="w-full text-left border-collapse">
+                                  <thead>
+                                    <tr className="text-gray-500">
+                                      <th className="font-medium pr-2 pb-1">Program</th>
+                                      <th className="font-medium pr-2 pb-1 text-center">Seats</th>
+                                      <th className="font-medium pr-2 pb-1 text-right">Line total</th>
+                                      <th className="font-medium pb-1 text-right">Per seat</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {enrollmentCartPricingLines(e).map((line, ti) => (
+                                      <tr key={`${e.id}-cart-price-${ti}`} className="text-gray-800 border-t border-violet-100/80">
+                                        <td className="py-0.5 pr-2 align-top">
+                                          {line.program_title || '—'}
+                                          {line.estimated ? (
+                                            <span className="block text-[9px] text-amber-700">est. from checkout total</span>
+                                          ) : null}
+                                        </td>
+                                        <td className="py-0.5 pr-2 text-center tabular-nums">{line.participant_count || '—'}</td>
+                                        <td className="py-0.5 pr-2 text-right tabular-nums font-medium">
+                                          {formatCartMoney(line.amount, line.currency || currency)}
+                                        </td>
+                                        <td className="py-0.5 text-right tabular-nums text-gray-600">
+                                          {formatCartMoney(line.unit_price, line.currency || currency)}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              ) : (
+                                <ul className="list-disc pl-4 space-y-0.5 text-gray-800">
+                                  {enrollmentProgramTitles(e).map((t, ti) => (
+                                    <li key={`${e.id}-cart-prog-${ti}`}>{t}</li>
+                                  ))}
+                                </ul>
+                              )}
+                              {(e.payment?.amount > 0 || e.dashboard_mixed_total > 0) && (
+                                <p className="mt-1.5 text-[9px] text-gray-600 border-t border-violet-100 pt-1">
+                                  Checkout paid:{' '}
+                                  <strong>
+                                    {formatCartMoney(
+                                      e.payment?.amount ?? e.dashboard_mixed_total,
+                                      e.payment?.currency || e.dashboard_mixed_currency || currency,
+                                    )}
+                                  </strong>
+                                </p>
+                              )}
                             </div>
                           )}
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-[10px]">
@@ -2334,6 +2391,19 @@ const EnrollmentsTab = () => {
                                     {(p.program_title || p.programTitle) && (
                                       <span className="text-violet-800 font-medium">{p.program_title || p.programTitle}</span>
                                     )}
+                                    {(() => {
+                                      const pl = enrollmentCartPricingLines(e).find(
+                                        (row) =>
+                                          (row.program_title && row.program_title === (p.program_title || p.programTitle))
+                                          || (p.program_id && row.program_id === p.program_id),
+                                      );
+                                      if (!pl || pl.unit_price == null) return null;
+                                      return (
+                                        <span className="text-gray-700 tabular-nums">
+                                          {formatCartMoney(pl.unit_price, pl.currency || currency)}/seat
+                                        </span>
+                                      );
+                                    })()}
                                     {p.age != null && p.age !== '' && <span className="text-gray-500">Age {p.age}</span>}
                                     <span className="text-gray-500">{p.email || ''}</span>
                                     <span className="text-gray-500">Ph {p.phone || '—'}</span>

@@ -2339,8 +2339,10 @@ async def get_enrollment_prefill(user: dict = Depends(get_current_student_user))
     return {"self": self_data, "immediate_family": family, "other_guests": other_guests}
 
 
-async def _portal_combined_dashboard_total(user: dict, profile: ProfileData) -> Optional[Tuple[float, str]]:
-    """Sum portal quotes for cart lines (same basis as GET /dashboard-quote). Sets checkout total like dashboard-pay."""
+async def _portal_combined_dashboard_quotes(
+    user: dict, profile: ProfileData
+) -> Optional[Tuple[float, str, List[dict]]]:
+    """Per-program dashboard quotes plus cart total (same basis as GET /dashboard-quote)."""
     lines = profile.portal_cart_lines
     if not lines:
         return None
@@ -2371,6 +2373,7 @@ async def _portal_combined_dashboard_total(user: dict, profile: ProfileData) -> 
     fam_by_row = {str(m.get("id")): m for m in fam_all if m.get("id")}
     inc_cfg = settings_doc.get("annual_package_included_program_ids")
     total = 0.0
+    line_breakdown: List[dict] = []
     for line in lines:
         pid = str(line.program_id).strip()
         if not pid:
@@ -2438,8 +2441,29 @@ async def _portal_combined_dashboard_total(user: dict, profile: ProfileData) -> 
             cohort_batch_id=_batch_for_line,
             participant_count=qc,
         )
-        total += float(pricing.get("total") or 0)
-    return round(total, 2), cur
+        line_amt = round(float(pricing.get("total") or 0), 2)
+        total += line_amt
+        line_breakdown.append(
+            {
+                "program_id": pid,
+                "program_title": (program.get("title") or "").strip() or pid,
+                "tier_index": merge_tier,
+                "participant_count": int(qc or 0),
+                "amount": line_amt,
+                "currency": cur,
+                "unit_price": round(line_amt / max(1, int(qc or 1)), 2),
+            }
+        )
+    return round(total, 2), cur, line_breakdown
+
+
+async def _portal_combined_dashboard_total(user: dict, profile: ProfileData) -> Optional[Tuple[float, str]]:
+    """Sum portal quotes for cart lines (same basis as GET /dashboard-quote). Sets checkout total like dashboard-pay."""
+    quotes = await _portal_combined_dashboard_quotes(user, profile)
+    if not quotes:
+        return None
+    tot, cur, _rows = quotes
+    return tot, cur
 
 
 @router.post("/combined-enrollment-start")
@@ -2451,10 +2475,10 @@ async def student_combined_enrollment_start(profile: ProfileData, request: Reque
     if uemail != profile.booker_email.strip().lower():
         raise HTTPException(status_code=403, detail="Booker email must match your logged-in account.")
     await assert_claimed_hub_matches_stripe(request, (profile.portal_cart_currency or "aed").strip())
-    mixed = await _portal_combined_dashboard_total(user, profile)
+    quotes = await _portal_combined_dashboard_quotes(user, profile)
     result = await insert_enrollment_from_profile(profile, request, trusted_contact=True)
-    if mixed:
-        tot, cur = mixed
+    if quotes:
+        tot, cur, breakdown = quotes
         await db.enrollments.update_one(
             {"id": result["enrollment_id"]},
             {
@@ -2462,6 +2486,7 @@ async def student_combined_enrollment_start(profile: ProfileData, request: Reque
                     "dashboard_mixed_total": tot,
                     "dashboard_mixed_currency": cur,
                     "dashboard_checkout_ready": True,
+                    "portal_cart_checkout_breakdown": breakdown,
                     "updated_at": datetime.now(timezone.utc).isoformat(),
                 }
             },

@@ -2784,6 +2784,7 @@ async def list_enrollments():
     from utils.razorpay_india_reconcile import reconcile_india_landing_razorpay_checkouts
     from utils.enrollment_email_backfill import backfill_paid_enrollment_emails
     from utils.enrollment_cart_programs import (
+        cart_pricing_lines_for_enrollment,
         collect_program_titles_from_enrollment,
         program_ids_for_title_lookup,
     )
@@ -2835,6 +2836,9 @@ async def list_enrollments():
         cart_titles = collect_program_titles_from_enrollment(e, programs_by_id=programs_by_id)
         if cart_titles:
             e["cart_program_titles"] = cart_titles
+        pricing_lines = cart_pricing_lines_for_enrollment(e, txn, programs_by_id=programs_by_id)
+        if pricing_lines:
+            e["cart_pricing_lines"] = pricing_lines
         resolved_title = display_program_title_for_enrollment(
             e, merged_pp, None, programs_by_id=programs_by_id
         )

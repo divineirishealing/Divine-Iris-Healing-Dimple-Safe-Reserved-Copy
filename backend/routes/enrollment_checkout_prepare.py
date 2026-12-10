@@ -675,7 +675,7 @@ async def enrollment_checkout_prepare(
     if raw_cart:
         from utils.enrollment_cart_programs import hydrate_cart_items_titles
 
-        cart_persist["cart_items"] = await hydrate_cart_items_titles(db, raw_cart)
+        cart_persist["cart_items"] = await hydrate_cart_items_titles(db, raw_cart, currency=currency)
     enroll_set = {**item_set, **cart_persist}
     await db.enrollments.update_one(
         {"id": enrollment_id},

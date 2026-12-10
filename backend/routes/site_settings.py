@@ -263,8 +263,11 @@ async def update_settings(payload: Dict[str, Any]):
         update_data['india_gpay_accounts'] = raw['india_gpay_accounts']
     if raw.get('india_bank_details') is not None:
         update_data['india_bank_details'] = raw['india_bank_details']
-    if raw.get('admin_password') is not None:
-        update_data['admin_password'] = raw['admin_password']
+    # admin_password is not on SiteSettingsUpdate — read from raw JSON body (AdminPanel change-password).
+    if "admin_password" in payload:
+        pw = payload.get("admin_password")
+        if pw is not None and str(pw).strip():
+            update_data["admin_password"] = str(pw)
     if raw.get('combo_rules') is not None:
         update_data['combo_rules'] = raw['combo_rules']
     if raw.get('cross_sell_rules') is not None:

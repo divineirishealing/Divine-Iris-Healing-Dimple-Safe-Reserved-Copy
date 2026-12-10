@@ -260,11 +260,14 @@ async def admin_session_check(request: Request):
 # Admin login — returns a server-side session token for impersonation (X-Admin-Session) without re-entering password.
 @router.post("/login")
 async def admin_login(data: dict):
-    username = data.get("username", "")
-    password = data.get("password", "")
-    # Check stored password in settings, fallback to default
+    username = (data.get("username") or "").strip().lower()
+    password = (data.get("password") or "").strip()
+    if not password:
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    from utils.admin_credentials import resolve_stored_admin_password
+
     settings = await db.site_settings.find_one({"id": "site_settings"}, {"_id": 0, "admin_password": 1})
-    stored = (settings or {}).get("admin_password", "divineadmin2024")
+    stored = resolve_stored_admin_password(settings)
     if username == "admin" and password == stored:
         token = secrets.token_urlsafe(32)
         expires_at = datetime.now(timezone.utc) + timedelta(days=7)

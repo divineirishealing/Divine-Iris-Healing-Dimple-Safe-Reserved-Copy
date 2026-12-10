@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 
 import { getApiUrl } from '../../lib/config';
+import { adminHeaders } from '../../lib/adminSession';
 import { formatDateTimeDdMonYyyy } from '../../lib/utils';
 import CollapsibleSection from './CollapsibleSection';
 import HeroSettingsTab from './tabs/HeroSettingsTab';
@@ -1638,13 +1639,16 @@ const AdminPanel = ({ onLogout }) => {
               placeholder="New password" className="w-full border rounded-lg px-3 py-2 text-sm mb-3" />
             <div className="flex gap-2">
               <button onClick={() => setShowChangePassword(false)} className="flex-1 border rounded-lg py-2 text-xs text-gray-600">Cancel</button>
-              <button onClick={() => {
+              <button onClick={async () => {
                 if (newPass.length < 6) { alert('Password must be at least 6 characters'); return; }
-                localStorage.setItem('admin_password_hash', newPass);
-                axios.put(`${API}/settings`, { admin_password: newPass }).catch(() => {});
-                setShowChangePassword(false);
-                setNewPass('');
-                alert('Password changed! Use the new password next time you log in.');
+                try {
+                  await axios.put(`${API}/settings`, { admin_password: newPass }, { headers: adminHeaders() });
+                  setShowChangePassword(false);
+                  setNewPass('');
+                  alert('Password saved to the site. Use it the next time you sign in.');
+                } catch (err) {
+                  alert(err.response?.data?.detail || 'Could not save password. Try again while still signed in.');
+                }
               }} className="flex-1 bg-[#D4AF37] text-white rounded-lg py-2 text-xs font-medium">Save Password</button>
             </div>
           </div>

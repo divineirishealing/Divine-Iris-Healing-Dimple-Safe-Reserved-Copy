@@ -26,9 +26,11 @@ class AdminPointsGrant(BaseModel):
 
 
 async def _verify_admin_password(password: str) -> None:
+    from utils.admin_credentials import resolve_stored_admin_password
+
     settings = await db.site_settings.find_one({"id": "site_settings"}, {"_id": 0, "admin_password": 1})
-    stored = (settings or {}).get("admin_password", "divineadmin2024")
-    if password != stored:
+    stored = resolve_stored_admin_password(settings)
+    if (password or "").strip() != stored:
         raise HTTPException(status_code=401, detail="Invalid admin password")
 
 

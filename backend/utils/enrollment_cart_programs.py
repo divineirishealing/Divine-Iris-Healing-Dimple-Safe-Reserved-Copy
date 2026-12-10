@@ -1,7 +1,7 @@
 """Resolve all program titles for multi-program cart / portal checkouts."""
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence
+from typing import Dict, List, Optional, Sequence, Tuple
 
 
 def _add_title(titles: List[str], raw: Optional[str]) -> None:
@@ -59,20 +59,180 @@ def format_program_titles(titles: Sequence[str]) -> str:
     return " · ".join(clean)
 
 
-async def hydrate_cart_items_titles(db, cart_items: list) -> list:
-    """Attach program_title on each cart line for reporting (mutates copies)."""
+async def hydrate_cart_items_titles(db, cart_items: list, *, currency: str = "") -> list:
+    """Attach program_title and catalog line totals for reporting."""
+    from routes.enrollment import _per_person_price_for_program
+
+    cur = (currency or "").strip().lower()
     out: list = []
     for ci in cart_items or []:
         if not isinstance(ci, dict):
             continue
         row = dict(ci)
         pid = str(row.get("program_id") or row.get("item_id") or "").strip()
-        if pid and not (row.get("program_title") or row.get("item_title")):
+        prog = None
+        if pid:
             prog = await db.programs.find_one({"id": pid}, {"_id": 0, "title": 1})
-            if prog:
+            if prog and not (row.get("program_title") or row.get("item_title")):
                 row["program_title"] = (prog.get("title") or "").strip()
+        if cur and prog and row.get("line_total") is None:
+            try:
+                tier = row.get("tier_index")
+                per = float(_per_person_price_for_program(prog, tier, cur))
+                npc = max(1, int(row.get("participants_count") or 1))
+                row["unit_price"] = round(per, 2)
+                row["line_total"] = round(per * npc, 2)
+                row["currency"] = cur
+            except (TypeError, ValueError):
+                pass
         out.append(row)
     return out
+
+
+def _norm_pricing_line(row: dict) -> dict:
+    title = (row.get("program_title") or row.get("title") or "").strip()
+    cur = (row.get("currency") or "").strip().lower()
+    try:
+        amt = float(row.get("amount"))
+    except (TypeError, ValueError):
+        amt = None
+    try:
+        seats = int(row.get("participant_count") or row.get("participants_count") or 0)
+    except (TypeError, ValueError):
+        seats = 0
+    unit = row.get("unit_price")
+    if unit is None and amt is not None and seats > 0:
+        unit = round(amt / seats, 2)
+    return {
+        "program_id": (row.get("program_id") or "").strip(),
+        "program_title": title,
+        "tier_index": row.get("tier_index"),
+        "participant_count": seats,
+        "amount": amt,
+        "currency": cur,
+        "unit_price": unit,
+        "estimated": bool(row.get("estimated")),
+    }
+
+
+def _fallback_pricing_from_participants(
+    enrollment: dict,
+    txn: Optional[dict],
+) -> List[dict]:
+    """Split paid total across programs by seat count when line breakdown was not stored."""
+    groups: List[tuple] = []
+    seen: Dict[str, int] = {}
+    for p in enrollment.get("participants") or []:
+        if not isinstance(p, dict):
+            continue
+        title = (p.get("program_title") or p.get("programTitle") or "").strip()
+        pid = str(p.get("program_id") or "").strip()
+        key = pid or title.lower()
+        if not key:
+            continue
+        if key not in seen:
+            seen[key] = len(groups)
+            groups.append([title or pid, pid, 0])
+        groups[seen[key]][2] += 1
+    if not groups:
+        return []
+
+    total = None
+    cur = ""
+    for src in (txn, enrollment):
+        if not isinstance(src, dict):
+            continue
+        try:
+            if total is None and src.get("amount") is not None:
+                total = float(src.get("amount"))
+        except (TypeError, ValueError):
+            pass
+        if not cur:
+            cur = str(src.get("currency") or src.get("dashboard_mixed_currency") or "").strip().lower()
+    if total is None:
+        try:
+            total = float(enrollment.get("dashboard_mixed_total"))
+        except (TypeError, ValueError):
+            total = None
+    if not cur:
+        cur = str(enrollment.get("dashboard_mixed_currency") or enrollment.get("currency") or "").strip().lower()
+
+    seat_sum = sum(g[2] for g in groups)
+    out: List[dict] = []
+    for title, pid, seats in groups:
+        amt = None
+        if total is not None and seat_sum > 0:
+            amt = round(float(total) * (seats / seat_sum), 2)
+        out.append(
+            _norm_pricing_line(
+                {
+                    "program_id": pid,
+                    "program_title": title,
+                    "participant_count": seats,
+                    "amount": amt,
+                    "currency": cur,
+                    "estimated": True,
+                }
+            )
+        )
+    return out
+
+
+def cart_pricing_lines_for_enrollment(
+    enrollment: dict,
+    txn: Optional[dict] = None,
+    *,
+    programs_by_id: Optional[Dict[str, dict]] = None,
+) -> List[dict]:
+    """Per-program line amounts for admin (stored breakdown, cart_items, or seat-weighted estimate)."""
+    if not enrollment:
+        return []
+
+    stored = enrollment.get("portal_cart_checkout_breakdown")
+    if isinstance(stored, list) and stored:
+        return [_norm_pricing_line(x) for x in stored if isinstance(x, dict)]
+
+    from_cart: List[dict] = []
+    cur_hint = str(
+        (txn or {}).get("currency")
+        or enrollment.get("dashboard_mixed_currency")
+        or enrollment.get("currency")
+        or ""
+    ).strip().lower()
+    for ci in enrollment.get("cart_items") or []:
+        if not isinstance(ci, dict):
+            continue
+        pid = str(ci.get("program_id") or ci.get("item_id") or "").strip()
+        title = (ci.get("program_title") or ci.get("item_title") or "").strip()
+        if not title and programs_by_id and pid:
+            title = (programs_by_id.get(pid) or {}).get("title") or ""
+        if ci.get("line_total") is None and ci.get("amount") is None:
+            continue
+        try:
+            amt = float(ci.get("line_total") if ci.get("line_total") is not None else ci.get("amount"))
+        except (TypeError, ValueError):
+            amt = None
+        try:
+            seats = int(ci.get("participants_count") or ci.get("participant_count") or 0)
+        except (TypeError, ValueError):
+            seats = 0
+        from_cart.append(
+            _norm_pricing_line(
+                {
+                    "program_id": pid,
+                    "program_title": title,
+                    "tier_index": ci.get("tier_index"),
+                    "participant_count": seats,
+                    "amount": amt,
+                    "currency": (ci.get("currency") or cur_hint),
+                    "unit_price": ci.get("unit_price"),
+                }
+            )
+        )
+    if from_cart:
+        return from_cart
+
+    return _fallback_pricing_from_participants(enrollment, txn)
 
 
 def program_ids_for_title_lookup(enrollment: dict) -> List[str]:
