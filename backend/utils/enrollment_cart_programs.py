@@ -89,6 +89,86 @@ async def hydrate_cart_items_titles(db, cart_items: list, *, currency: str = "")
     return out
 
 
+def _normalize_person_name_key(name: str) -> str:
+    return " ".join((name or "").strip().lower().split())
+
+
+def _match_participant_seat_row(participant: dict, seat_rows: list) -> Optional[dict]:
+    if not participant or not seat_rows:
+        return None
+    pem = (participant.get("email") or "").strip().lower()
+    pname = _normalize_person_name_key(participant.get("name") or "")
+    for ps in seat_rows:
+        if not isinstance(ps, dict):
+            continue
+        if pem and pem == (ps.get("participant_email") or "").strip().lower():
+            return ps
+        if pname and pname == _normalize_person_name_key(ps.get("participant_name") or ""):
+            return ps
+    return None
+
+
+def apply_participant_seat_prices(enrollment: dict, pricing_lines: List[dict]) -> None:
+    """Attach seat_price on each participant from portal quote buckets (self / family / extended)."""
+    if not enrollment or not pricing_lines:
+        return
+    participants = enrollment.get("participants")
+    if not isinstance(participants, list):
+        return
+    lines_by_pid: Dict[str, dict] = {}
+    lines_by_title: Dict[str, dict] = {}
+    for line in pricing_lines:
+        if not isinstance(line, dict):
+            continue
+        seats = line.get("participant_seats") or []
+        if not seats:
+            continue
+        pid = (line.get("program_id") or "").strip()
+        if pid:
+            lines_by_pid[pid] = line
+        title = (line.get("program_title") or "").strip().lower()
+        if title:
+            lines_by_title[title] = line
+    for p in participants:
+        if not isinstance(p, dict):
+            continue
+        pid = (p.get("program_id") or "").strip()
+        title = (p.get("program_title") or p.get("programTitle") or "").strip().lower()
+        line = lines_by_pid.get(pid) if pid else None
+        if line is None and title:
+            line = lines_by_title.get(title)
+        if not line:
+            continue
+        hit = _match_participant_seat_row(p, line.get("participant_seats") or [])
+        if not hit:
+            continue
+        try:
+            p["seat_price"] = float(hit.get("seat_price"))
+        except (TypeError, ValueError):
+            continue
+        cur = (hit.get("currency") or line.get("currency") or "").strip().lower()
+        if cur:
+            p["seat_currency"] = cur
+        bucket = hit.get("pricing_bucket")
+        if bucket:
+            p["seat_pricing_bucket"] = bucket
+
+
+def _stored_breakdown_needs_requote(stored: list) -> bool:
+    """Old rows used line_total ÷ seats (e.g. 932.4); re-quote when per-person seats are missing."""
+    if not stored:
+        return True
+    for row in stored:
+        if not isinstance(row, dict):
+            continue
+        if row.get("estimated"):
+            continue
+        seats = row.get("participant_seats")
+        if isinstance(seats, list) and len(seats) > 0:
+            return False
+    return True
+
+
 def _norm_pricing_line(row: dict) -> dict:
     title = (row.get("program_title") or row.get("title") or "").strip()
     cur = (row.get("currency") or "").strip().lower()
@@ -100,10 +180,18 @@ def _norm_pricing_line(row: dict) -> dict:
         seats = int(row.get("participant_count") or row.get("participants_count") or 0)
     except (TypeError, ValueError):
         seats = 0
+    participant_seats = row.get("participant_seats")
+    if not isinstance(participant_seats, list):
+        participant_seats = []
     unit = row.get("unit_price")
+    if unit is None and participant_seats:
+        try:
+            unit = float(participant_seats[0].get("seat_price"))
+        except (TypeError, ValueError, AttributeError):
+            unit = None
     if unit is None and amt is not None and seats > 0:
         unit = round(amt / seats, 2)
-    return {
+    out = {
         "program_id": (row.get("program_id") or "").strip(),
         "program_title": title,
         "tier_index": row.get("tier_index"),
@@ -113,6 +201,9 @@ def _norm_pricing_line(row: dict) -> dict:
         "unit_price": unit,
         "estimated": bool(row.get("estimated")),
     }
+    if participant_seats:
+        out["participant_seats"] = participant_seats
+    return out
 
 
 def _fallback_pricing_from_participants(
@@ -191,8 +282,10 @@ async def cart_pricing_lines_for_enrollment(
         return []
 
     stored = enrollment.get("portal_cart_checkout_breakdown")
-    if isinstance(stored, list) and stored:
-        return [_norm_pricing_line(x) for x in stored if isinstance(x, dict)]
+    if isinstance(stored, list) and stored and not _stored_breakdown_needs_requote(stored):
+        lines = [_norm_pricing_line(x) for x in stored if isinstance(x, dict)]
+        apply_participant_seat_prices(enrollment, lines)
+        return lines
 
     if (
         enrollment.get("portal_cart_lines")
@@ -211,7 +304,9 @@ async def cart_pricing_lines_for_enrollment(
                     )
                 except Exception:
                     pass
-            return [_norm_pricing_line(x) for x in rows]
+            lines = [_norm_pricing_line(x) for x in rows]
+            apply_participant_seat_prices(enrollment, lines)
+            return lines
 
     from_cart: List[dict] = []
     cur_hint = str(

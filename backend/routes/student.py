@@ -2345,12 +2345,128 @@ def _portal_cart_line_field(line: Any, key: str, default: Any = None) -> Any:
     return getattr(line, key, default)
 
 
+def _unit_price_for_pricing_bucket(pricing: dict, bucket: str) -> float:
+    if bucket == "waived":
+        return 0.0
+    if bucket == "self":
+        return round(float(pricing.get("self_after_promos") or 0), 2)
+    if bucket == "peer":
+        n = max(1, int(pricing.get("annual_household_peer_count") or 0))
+        return round(float(pricing.get("annual_household_after_promos") or 0) / n, 2)
+    if bucket == "plain":
+        n = max(1, int(pricing.get("immediate_family_only_count") or 0))
+        return round(float(pricing.get("immediate_family_only_after_promos") or 0) / n, 2)
+    if bucket == "extended":
+        n = max(1, int(pricing.get("extended_guest_count") or 0))
+        return round(float(pricing.get("extended_guests_after_promos") or 0) / n, 2)
+    return 0.0
+
+
+def _classify_guest_row_for_pricing(
+    guest_row: dict,
+    client: dict,
+    program: dict,
+    *,
+    included_in_package: bool,
+    annual_package_program_ids: Optional[List],
+    household_peer_ids: Optional[Set[str]],
+) -> str:
+    im_ids = {str(m.get("id")) for m in (client.get("immediate_family") or []) if m.get("id")}
+    pid_set = household_peer_ids or set()
+    rid = str(guest_row.get("id") or "").strip()
+    on_household_key = bool(rid) and rid in pid_set
+    is_imm = rid in im_ids or bool(guest_row.get("household_client_link")) or on_household_key
+    if not is_imm:
+        return "extended"
+    is_peer = bool(guest_row.get("household_client_link")) or on_household_key
+    if included_in_package and is_peer:
+        return "waived"
+    if (
+        not included_in_package
+        and is_peer
+        and _peer_row_included_in_guest_annual_package(program, annual_package_program_ids, guest_row)
+    ):
+        return "waived"
+    if is_peer:
+        return "peer"
+    return "plain"
+
+
+def _participant_seat_rows_for_program_line(
+    enrollment: Optional[dict],
+    program_id: str,
+    cur: str,
+    pricing: dict,
+    *,
+    client: dict,
+    fam_by_row: Dict[str, dict],
+    include_self: bool,
+    household_peer_ids: Set[str],
+    included_in_package: bool,
+    annual_package_program_ids: Optional[List],
+    program: dict,
+) -> List[dict]:
+    """Per-person booked seat price (self / family / extended column), not line average."""
+    if not enrollment:
+        return []
+    pid = (program_id or "").strip()
+    booker_email = (enrollment.get("booker_email") or "").strip().lower()
+    name_to_guest: Dict[str, dict] = {}
+    for grow in fam_by_row.values():
+        key = _normalize_guest_name(grow.get("name") or "")
+        if key:
+            name_to_guest[key] = grow
+
+    rows_out: List[dict] = []
+    for p in enrollment.get("participants") or []:
+        if not isinstance(p, dict):
+            continue
+        if str(p.get("program_id") or "").strip() != pid:
+            continue
+        pem = (p.get("email") or "").strip().lower()
+        pname = _normalize_guest_name(p.get("name") or "")
+        bucket = "plain"
+        price = 0.0
+        if include_self and pem and pem == booker_email:
+            bucket = "self"
+            price = _unit_price_for_pricing_bucket(pricing, "self")
+        else:
+            guest = name_to_guest.get(pname)
+            if guest:
+                bucket = _classify_guest_row_for_pricing(
+                    guest,
+                    client,
+                    program,
+                    included_in_package=included_in_package,
+                    annual_package_program_ids=annual_package_program_ids,
+                    household_peer_ids=household_peer_ids,
+                )
+                price = _unit_price_for_pricing_bucket(pricing, bucket)
+            elif int(pricing.get("immediate_family_only_count") or 0) > 0:
+                bucket = "plain"
+                price = _unit_price_for_pricing_bucket(pricing, "plain")
+            elif int(pricing.get("extended_guest_count") or 0) > 0:
+                bucket = "extended"
+                price = _unit_price_for_pricing_bucket(pricing, "extended")
+        rows_out.append(
+            {
+                "participant_name": (p.get("name") or "").strip(),
+                "participant_email": pem,
+                "seat_price": price,
+                "currency": cur,
+                "pricing_bucket": bucket,
+            }
+        )
+    return rows_out
+
+
 async def _portal_breakdown_for_cart_line_dicts(
     client_id: str,
     cart_lines: List[dict],
     currency: str,
     *,
     strict_guest_ids: bool = True,
+    enrollment: Optional[dict] = None,
 ) -> List[dict]:
     """Dashboard quote per cart line (same logic as Divine Cart checkout)."""
     cid = (client_id or "").strip()
@@ -2455,7 +2571,19 @@ async def _portal_breakdown_for_cart_line_dicts(
             participant_count=qc,
         )
         line_amt = round(float(pricing.get("total") or 0), 2)
-        seats = max(1, int(qc or 1))
+        participant_seats = _participant_seat_rows_for_program_line(
+            enrollment,
+            pid,
+            cur,
+            pricing,
+            client=client,
+            fam_by_row=fam_by_row,
+            include_self=include_self,
+            household_peer_ids=hp_ids,
+            included_in_package=included,
+            annual_package_program_ids=inc_cfg,
+            program=program,
+        )
         line_breakdown.append(
             {
                 "program_id": pid,
@@ -2464,7 +2592,7 @@ async def _portal_breakdown_for_cart_line_dicts(
                 "participant_count": int(qc or 0),
                 "amount": line_amt,
                 "currency": cur,
-                "unit_price": round(line_amt / seats, 2),
+                "participant_seats": participant_seats,
             }
         )
     return line_breakdown
@@ -2547,6 +2675,7 @@ async def portal_cart_breakdown_for_enrollment(enrollment: dict) -> List[dict]:
             [x for x in lines if isinstance(x, dict)],
             str(cur),
             strict_guest_ids=False,
+            enrollment=enrollment,
         )
     except Exception as exc:
         logger.warning("portal_cart_breakdown_for_enrollment %s: %s", enrollment.get("id"), exc)
@@ -2568,8 +2697,15 @@ async def _portal_combined_dashboard_quotes(
         ln.model_dump(mode="python") if hasattr(ln, "model_dump") else dict(ln)
         for ln in lines
     ]
+    enr_snapshot = {
+        "booker_email": profile.booker_email,
+        "participants": [
+            x.model_dump(mode="python") if hasattr(x, "model_dump") else dict(x)
+            for x in (profile.participants or [])
+        ],
+    }
     line_breakdown = await _portal_breakdown_for_cart_line_dicts(
-        str(client_id), cart_dicts, cur, strict_guest_ids=True
+        str(client_id), cart_dicts, cur, strict_guest_ids=True, enrollment=enr_snapshot
     )
     total = round(sum(float(x.get("amount") or 0) for x in line_breakdown), 2)
     return total, cur, line_breakdown

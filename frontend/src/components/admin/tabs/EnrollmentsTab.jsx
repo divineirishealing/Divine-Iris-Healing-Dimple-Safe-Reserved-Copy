@@ -241,6 +241,58 @@ function enrollmentCartPricingLines(e) {
   return [];
 }
 
+function normalizeSeatNameKey(name) {
+  return String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function participantBookedSeatPrice(p, e) {
+  if (!p) return null;
+  const direct = p.seat_price;
+  if (direct != null && !Number.isNaN(Number(direct))) {
+    const cur = p.seat_currency || e?.currency || e?.dashboard_mixed_currency;
+    return { amount: Number(direct), currency: cur };
+  }
+  const lines = enrollmentCartPricingLines(e);
+  const pl = lines.find(
+    (row) =>
+      (row.program_id && p.program_id && row.program_id === p.program_id)
+      || (row.program_title && (row.program_title === (p.program_title || p.programTitle))),
+  );
+  if (!pl || pl.estimated) return null;
+  const seats = pl.participant_seats;
+  if (Array.isArray(seats) && seats.length > 0) {
+    const pem = String(p.email || '').trim().toLowerCase();
+    const pname = normalizeSeatNameKey(p.name);
+    const hit = seats.find((s) => {
+      const se = String(s.participant_email || '').trim().toLowerCase();
+      const sn = normalizeSeatNameKey(s.participant_name);
+      return (pem && se && pem === se) || (pname && sn && pname === sn);
+    });
+    if (hit && hit.seat_price != null && !Number.isNaN(Number(hit.seat_price))) {
+      return { amount: Number(hit.seat_price), currency: hit.currency || pl.currency };
+    }
+  }
+  if (pl.unit_price != null && !Number.isNaN(Number(pl.unit_price))) {
+    return { amount: Number(pl.unit_price), currency: pl.currency };
+  }
+  return null;
+}
+
+function cartLinePerSeatLabel(line, enrollmentCurrency) {
+  const seats = line?.participant_seats;
+  if (Array.isArray(seats) && seats.length > 0) {
+    const uniq = [...new Set(seats.map((s) => Number(s.seat_price)).filter((n) => !Number.isNaN(n)))];
+    if (uniq.length === 1) {
+      return formatCartMoney(uniq[0], seats[0].currency || line.currency || enrollmentCurrency);
+    }
+    if (uniq.length > 1) {
+      const cur = seats[0].currency || line.currency || enrollmentCurrency;
+      return uniq.map((n) => formatCartMoney(n, cur)).join(' · ');
+    }
+  }
+  return formatCartMoney(line.unit_price, line.currency || enrollmentCurrency);
+}
+
 function checkoutChannelKey(rowOrEnrollment) {
   const ch = String(rowOrEnrollment?.checkout_channel || '').toLowerCase();
   if (ch) return ch;
@@ -2315,7 +2367,7 @@ const EnrollmentsTab = () => {
                                           {formatCartMoney(line.amount, line.currency || currency)}
                                         </td>
                                         <td className="py-0.5 text-right tabular-nums text-gray-600">
-                                          {formatCartMoney(line.unit_price, line.currency || currency)}
+                                          {cartLinePerSeatLabel(line, currency)}
                                         </td>
                                       </tr>
                                     ))}
@@ -2392,15 +2444,11 @@ const EnrollmentsTab = () => {
                                       <span className="text-violet-800 font-medium">{p.program_title || p.programTitle}</span>
                                     )}
                                     {(() => {
-                                      const pl = enrollmentCartPricingLines(e).find(
-                                        (row) =>
-                                          (row.program_title && row.program_title === (p.program_title || p.programTitle))
-                                          || (p.program_id && row.program_id === p.program_id),
-                                      );
-                                      if (!pl || pl.estimated || pl.unit_price == null) return null;
+                                      const seat = participantBookedSeatPrice(p, e);
+                                      if (!seat) return null;
                                       return (
                                         <span className="text-gray-700 tabular-nums">
-                                          {formatCartMoney(pl.unit_price, pl.currency || currency)}/seat
+                                          {formatCartMoney(seat.amount, seat.currency || currency)}/seat
                                         </span>
                                       );
                                     })()}

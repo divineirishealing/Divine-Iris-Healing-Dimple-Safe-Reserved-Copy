@@ -276,6 +276,19 @@ def _format_age_for_report(val: Any) -> str:
         return s
 
 
+def _participant_row_payment_amount(participant: dict, checkout_total: float) -> float:
+    """Per-seat booked price when dashboard quote attached; else full checkout total."""
+    if not isinstance(participant, dict):
+        return checkout_total
+    try:
+        seat = participant.get("seat_price")
+        if seat is not None and float(seat) >= 0:
+            return float(seat)
+    except (TypeError, ValueError):
+        pass
+    return checkout_total
+
+
 def _merge_participants_for_report(enrollment: dict, txn: Optional[dict]) -> List[dict]:
     """
     Prefer enrollment.participants; merge with transaction.participants index-wise so
@@ -1572,7 +1585,7 @@ def build_participant_report_rows(
                 "participant_program_id": _clean_str(_scalar_field(p, "program_id", "programId")),
                 "participant_program_title": _clean_str(_scalar_field(p, "program_title", "programTitle")),
                 "participant_uid": _clean_str(_scalar_field(p, "uid", "UID")),
-                "payment_amount": amt,
+                "payment_amount": _participant_row_payment_amount(p, amt),
                 "payment_currency": cur,
                 "payment_status": pay_st or _clean_str(display_status),
                 "created_at": created,
@@ -2833,6 +2846,8 @@ async def list_enrollments():
         if txn and txn.get("invoice_number"):
             e["invoice_number"] = txn["invoice_number"]
         merged_pp = _merge_participants_for_report(e, txn)
+        if merged_pp:
+            e["participants"] = merged_pp
         cart_titles = collect_program_titles_from_enrollment(e, programs_by_id=programs_by_id)
         if cart_titles:
             e["cart_program_titles"] = cart_titles
@@ -2960,6 +2975,15 @@ async def participant_enrollment_rows(paid_completed_only: bool = False):
         _portal_cohort_by_client_ids(portal_client_ids),
         _load_portal_clients_emi_context_map(portal_client_ids),
     )
+    from utils.enrollment_cart_programs import cart_pricing_lines_for_enrollment
+
+    for e in enrollments:
+        merged_pp = _merge_participants_for_report(e, e.get("payment"))
+        if merged_pp:
+            e["participants"] = merged_pp
+        await cart_pricing_lines_for_enrollment(
+            db, e, e.get("payment"), programs_by_id=prog_map, persist_recomputed=True
+        )
     return build_participant_report_rows(
         enrollments,
         by_e,
