@@ -248,7 +248,7 @@ function normalizeSeatNameKey(name) {
 function participantBookedSeatPrice(p, e) {
   if (!p) return null;
   const direct = p.seat_price;
-  if (direct != null && !Number.isNaN(Number(direct))) {
+  if (direct != null && !Number.isNaN(Number(direct)) && Number(direct) > 0) {
     const cur = p.seat_currency || e?.currency || e?.dashboard_mixed_currency;
     return { amount: Number(direct), currency: cur };
   }
@@ -268,11 +268,11 @@ function participantBookedSeatPrice(p, e) {
       const sn = normalizeSeatNameKey(s.participant_name);
       return (pem && se && pem === se) || (pname && sn && pname === sn);
     });
-    if (hit && hit.seat_price != null && !Number.isNaN(Number(hit.seat_price))) {
+    if (hit && hit.seat_price != null && !Number.isNaN(Number(hit.seat_price)) && Number(hit.seat_price) > 0) {
       return { amount: Number(hit.seat_price), currency: hit.currency || pl.currency };
     }
   }
-  if (pl.unit_price != null && !Number.isNaN(Number(pl.unit_price))) {
+  if (pl.unit_price != null && !Number.isNaN(Number(pl.unit_price)) && Number(pl.unit_price) > 0) {
     return { amount: Number(pl.unit_price), currency: pl.currency };
   }
   return null;
@@ -281,7 +281,7 @@ function participantBookedSeatPrice(p, e) {
 function cartLinePerSeatLabel(line, enrollmentCurrency) {
   const seats = line?.participant_seats;
   if (Array.isArray(seats) && seats.length > 0) {
-    const uniq = [...new Set(seats.map((s) => Number(s.seat_price)).filter((n) => !Number.isNaN(n)))];
+    const uniq = [...new Set(seats.map((s) => Number(s.seat_price)).filter((n) => !Number.isNaN(n) && n > 0))];
     if (uniq.length === 1) {
       return formatCartMoney(uniq[0], seats[0].currency || line.currency || enrollmentCurrency);
     }

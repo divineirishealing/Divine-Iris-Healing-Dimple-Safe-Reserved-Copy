@@ -108,6 +108,134 @@ def _match_participant_seat_row(participant: dict, seat_rows: list) -> Optional[
     return None
 
 
+def _enrollment_uses_portal_dashboard_quote(enrollment: dict, txn: Optional[dict] = None) -> bool:
+    """Portal Divine Cart bucket pricing — not India landing / public program checkout."""
+    e = enrollment or {}
+    if not (
+        e.get("portal_cart_lines")
+        or e.get("dashboard_checkout_ready")
+        or e.get("dashboard_mixed_total") is not None
+    ):
+        return False
+    from utils.checkout_channel import resolve_checkout_channel
+
+    return resolve_checkout_channel(e, txn) == "dashboard"
+
+
+def _checkout_paid_total_and_currency(
+    enrollment: dict,
+    txn: Optional[dict],
+) -> Tuple[Optional[float], str]:
+    total = None
+    cur = ""
+    for src in (txn, enrollment or {}):
+        if not isinstance(src, dict):
+            continue
+        try:
+            if total is None and src.get("amount") is not None:
+                total = float(src.get("amount"))
+        except (TypeError, ValueError):
+            pass
+        if not cur:
+            cur = str(
+                src.get("currency")
+                or src.get("dashboard_mixed_currency")
+                or enrollment.get("currency")
+                or ""
+            ).strip().lower()
+    if total is None:
+        try:
+            total = float(enrollment.get("dashboard_mixed_total"))
+        except (TypeError, ValueError):
+            total = None
+    if not cur:
+        cur = str(enrollment.get("dashboard_mixed_currency") or enrollment.get("currency") or "").strip().lower()
+    return total, cur
+
+
+def _public_checkout_pricing_lines_from_paid(
+    enrollment: dict,
+    txn: Optional[dict],
+    *,
+    programs_by_id: Optional[Dict[str, dict]] = None,
+) -> List[dict]:
+    """India page / Stripe program checkout: per-seat from what was actually charged."""
+    total, cur = _checkout_paid_total_and_currency(enrollment, txn)
+    if total is None or total <= 0:
+        return []
+
+    groups: List[tuple] = []
+    seen: Dict[str, int] = {}
+    for p in enrollment.get("participants") or []:
+        if not isinstance(p, dict):
+            continue
+        title = (p.get("program_title") or p.get("programTitle") or "").strip()
+        pid = str(p.get("program_id") or "").strip()
+        if not title and programs_by_id and pid:
+            title = (programs_by_id.get(pid) or {}).get("title") or ""
+        if not title and not pid:
+            pid = str(enrollment.get("item_id") or "").strip()
+            if programs_by_id and pid:
+                title = (programs_by_id.get(pid) or {}).get("title") or ""
+        key = pid or title.lower()
+        if not key:
+            continue
+        if key not in seen:
+            seen[key] = len(groups)
+            groups.append([title or pid, pid, []])
+        groups[seen[key]][2].append(p)
+
+    if not groups and enrollment.get("item_id"):
+        pid = str(enrollment.get("item_id") or "").strip()
+        title = ""
+        if programs_by_id and pid:
+            title = (programs_by_id.get(pid) or {}).get("title") or ""
+        booker = {
+            "name": enrollment.get("booker_name") or "",
+            "email": enrollment.get("booker_email") or "",
+            "program_id": pid,
+            "program_title": title,
+        }
+        groups.append([title or pid, pid, [booker]])
+
+    if not groups:
+        return []
+
+    seat_sum = sum(len(g[2]) for g in groups)
+    out: List[dict] = []
+    for title, pid, plist in groups:
+        seats = max(1, len(plist))
+        if seat_sum > 0 and len(groups) > 1:
+            line_amt = round(float(total) * (seats / seat_sum), 2)
+        else:
+            line_amt = round(float(total), 2)
+        per = round(line_amt / seats, 2)
+        participant_seats = []
+        for p in plist:
+            participant_seats.append(
+                {
+                    "participant_name": (p.get("name") or "").strip(),
+                    "participant_email": (p.get("email") or "").strip().lower(),
+                    "seat_price": per,
+                    "currency": cur,
+                    "pricing_bucket": "paid_checkout",
+                }
+            )
+        out.append(
+            {
+                "program_id": pid,
+                "program_title": title,
+                "participant_count": seats,
+                "amount": line_amt,
+                "currency": cur,
+                "unit_price": per,
+                "participant_seats": participant_seats,
+                "estimated": False,
+            }
+        )
+    return out
+
+
 def apply_participant_seat_prices(enrollment: dict, pricing_lines: List[dict]) -> None:
     """Attach seat_price on each participant from portal quote buckets (self / family / extended)."""
     if not enrollment or not pricing_lines:
@@ -143,13 +271,20 @@ def apply_participant_seat_prices(enrollment: dict, pricing_lines: List[dict]) -
         if not hit:
             continue
         try:
-            p["seat_price"] = float(hit.get("seat_price"))
+            seat_amt = float(hit.get("seat_price"))
         except (TypeError, ValueError):
             continue
+        bucket = (hit.get("pricing_bucket") or "").strip().lower()
+        try:
+            line_amt = float(line.get("amount") or 0)
+        except (TypeError, ValueError):
+            line_amt = 0
+        if seat_amt <= 0 and bucket != "waived" and line_amt > 0:
+            continue
+        p["seat_price"] = seat_amt
         cur = (hit.get("currency") or line.get("currency") or "").strip().lower()
         if cur:
             p["seat_currency"] = cur
-        bucket = hit.get("pricing_bucket")
         if bucket:
             p["seat_pricing_bucket"] = bucket
 
@@ -165,6 +300,20 @@ def _stored_breakdown_needs_requote(stored: list) -> bool:
             continue
         seats = row.get("participant_seats")
         if isinstance(seats, list) and len(seats) > 0:
+            try:
+                line_amt = float(row.get("amount") or 0)
+            except (TypeError, ValueError):
+                line_amt = 0
+            if line_amt > 0:
+                prices = []
+                for s in seats:
+                    if isinstance(s, dict):
+                        try:
+                            prices.append(float(s.get("seat_price") or 0))
+                        except (TypeError, ValueError):
+                            prices.append(0.0)
+                if prices and max(prices) <= 0:
+                    return True
             return False
     return True
 
@@ -282,16 +431,17 @@ async def cart_pricing_lines_for_enrollment(
         return []
 
     stored = enrollment.get("portal_cart_checkout_breakdown")
-    if isinstance(stored, list) and stored and not _stored_breakdown_needs_requote(stored):
+    if (
+        isinstance(stored, list)
+        and stored
+        and _enrollment_uses_portal_dashboard_quote(enrollment, txn)
+        and not _stored_breakdown_needs_requote(stored)
+    ):
         lines = [_norm_pricing_line(x) for x in stored if isinstance(x, dict)]
         apply_participant_seat_prices(enrollment, lines)
         return lines
 
-    if (
-        enrollment.get("portal_cart_lines")
-        or enrollment.get("dashboard_mixed_total") is not None
-        or enrollment.get("dashboard_checkout_ready")
-    ):
+    if _enrollment_uses_portal_dashboard_quote(enrollment, txn):
         from routes.student import portal_cart_breakdown_for_enrollment
 
         rows = await portal_cart_breakdown_for_enrollment(enrollment)
@@ -347,6 +497,15 @@ async def cart_pricing_lines_for_enrollment(
         )
     if from_cart:
         return from_cart
+
+    if not _enrollment_uses_portal_dashboard_quote(enrollment, txn):
+        paid_lines = _public_checkout_pricing_lines_from_paid(
+            enrollment, txn, programs_by_id=programs_by_id
+        )
+        if paid_lines:
+            lines = [_norm_pricing_line(x) for x in paid_lines]
+            apply_participant_seat_prices(enrollment, lines)
+            return lines
 
     # Multi-program public cart without stored lines: do not guess per-seat from total ÷ headcount.
     if enrollment.get("portal_cart_lines") or len(collect_program_titles_from_enrollment(enrollment, programs_by_id=programs_by_id)) > 1:

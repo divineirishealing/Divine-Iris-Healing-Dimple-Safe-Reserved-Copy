@@ -2448,6 +2448,16 @@ def _participant_seat_rows_for_program_line(
             elif int(pricing.get("extended_guest_count") or 0) > 0:
                 bucket = "extended"
                 price = _unit_price_for_pricing_bucket(pricing, "extended")
+        if price <= 0 and bucket != "waived":
+            line_total = float(pricing.get("total") or 0)
+            prog_seats = sum(
+                1
+                for x in (enrollment.get("participants") or [])
+                if isinstance(x, dict) and str(x.get("program_id") or "").strip() == pid
+            )
+            if line_total > 0 and prog_seats > 0:
+                price = round(line_total / prog_seats, 2)
+                bucket = "paid_checkout"
         rows_out.append(
             {
                 "participant_name": (p.get("name") or "").strip(),
