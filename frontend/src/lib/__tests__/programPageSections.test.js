@@ -46,4 +46,26 @@ describe('buildProgramPageSections', () => {
     expect(sections[0].title).toBe('The Journey');
     expect(sections[1].subtitle).toBe('A Sacred Invitation for those who resonate');
   });
+
+  it('inserts enabled custom sections by order', () => {
+    const program = {
+      description: 'Intro',
+      content_sections: [
+        { id: 'journey', section_type: 'journey', body: 'J', is_enabled: true },
+        {
+          id: 'holistic_causes',
+          section_type: 'custom',
+          title: 'Causes',
+          body: 'Factors',
+          order: 0.5,
+          is_enabled: true,
+        },
+        { id: 'who_for', section_type: 'who_for', body: '- One', is_enabled: true },
+        { id: 'experience', section_type: 'experience', is_enabled: false },
+      ],
+    };
+    const sections = buildProgramPageSections(program, {});
+    expect(sections.map((s) => s.id)).toEqual(['journey', 'holistic_causes', 'who_for', 'why_now']);
+    expect(sections.find((s) => s.id === 'holistic_causes').section_type).toBe('custom');
+  });
 });

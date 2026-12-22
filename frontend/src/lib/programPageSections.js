@@ -22,24 +22,63 @@ function isDocumentSection(section) {
   return section?.section_type === 'document' || section?.id === 'doc_main';
 }
 
+function normalizeCustomSection(section) {
+  return {
+    id: section.id || `custom_${section.order ?? 'x'}`,
+    section_type: 'custom',
+    title: section.title || '',
+    subtitle: section.subtitle || '',
+    body: String(section.body || '').trim(),
+    image_url: section.image_url || '',
+    image_fit: section.image_fit || 'contain',
+    image_position: section.image_position || 'center top',
+    title_style: section.title_style,
+    subtitle_style: section.subtitle_style,
+    body_style: section.body_style,
+    is_enabled: true,
+    order: Number(section.order ?? 50),
+  };
+}
+
+function mergeCustomProgramSections(standardSections, programSections) {
+  const usedIds = new Set(standardSections.map((s) => s.id));
+  const extras = (programSections || [])
+    .filter((s) => s && s.is_enabled !== false && !isDocumentSection(s))
+    .filter((s) => s.section_type === 'custom' && !usedIds.has(s.id))
+    .filter((s) => s.title || s.subtitle || s.body || s.image_url)
+    .map(normalizeCustomSection)
+    .sort((a, b) => (a.order || 0) - (b.order || 0));
+
+  if (!extras.length) return standardSections;
+
+  const merged = [...standardSections];
+  for (const ex of extras) {
+    const idx = merged.findIndex((s) => (s.order ?? 0) > (ex.order ?? 0));
+    if (idx === -1) merged.push(ex);
+    else merged.splice(idx, 0, ex);
+  }
+  return merged;
+}
+
 /**
  * Build the same section list for every program detail page from the global template.
- * Per-program content fills each slot; imported doc blocks are excluded from the layout.
+ * Per-program content fills each slot; optional custom sections merge by `order`.
  */
 export function buildProgramPageSections(program, settings) {
   const sectionTemplate = settings?.program_section_template?.length
     ? settings.program_section_template
     : DEFAULT_PROGRAM_SECTION_TEMPLATE;
 
-  const programSections = (program?.content_sections || []).filter(
+  const allProgramSections = program?.content_sections || [];
+  const programSections = allProgramSections.filter(
     (s) => s.is_enabled !== false && !isDocumentSection(s),
   );
 
-  return sectionTemplate
+  const standard = sectionTemplate
     .filter((tpl) => tpl.is_enabled !== false && STANDARD_PROGRAM_SECTION_TYPES.has(tpl.section_type))
     .sort((a, b) => (a.order || 0) - (b.order || 0))
     .map((tpl) => {
-      const match = programSections.find(
+      const match = allProgramSections.find(
         (s) => s.id === tpl.id || s.section_type === tpl.section_type,
       ) || {};
 
@@ -62,10 +101,13 @@ export function buildProgramPageSections(program, settings) {
         title_style: match.title_style,
         subtitle_style: match.subtitle_style,
         body_style: match.body_style,
-        is_enabled: true,
+        is_enabled: match.is_enabled !== false,
         order: tpl.order,
       };
-    });
+    })
+    .filter((s) => s.is_enabled !== false);
+
+  return mergeCustomProgramSections(standard, programSections);
 }
 
 export function isStandardProgramSection(sectionType) {
