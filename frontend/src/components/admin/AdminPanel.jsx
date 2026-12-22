@@ -1002,7 +1002,28 @@ const AdminPanel = ({ onLogout }) => {
                                           <div><Label className="text-[10px]">Subtitle</Label><Input value={content.subtitle ?? tplSec.default_subtitle ?? ''} onChange={e => updateSectionContent(tplSec, 'subtitle', e.target.value)} placeholder="Optional subtitle..." className="text-xs" /></div>
                                         </div>
                                         <div className="mb-2"><Label className="text-[10px]">Body Content{tplSec.section_type === 'who_for' && ' (one item per line)'}</Label><Textarea value={content.body || ''} onChange={e => updateSectionContent(tplSec, 'body', e.target.value)} rows={3} placeholder={tplSec.section_type === 'who_for' ? 'One bullet per line...' : 'Section content...'} className="text-xs" /></div>
-                                        {isDark && (<div><Label className="text-[10px]">Image</Label><div className="flex gap-3 items-start"><div className="flex-1"><ImageUploader value={content.image_url || ''} onChange={url => updateSectionContent(tplSec, 'image_url', url)} /></div>{content.image_url && (<div className="flex-shrink-0 space-y-1"><img src={resolveImageUrl(content.image_url)} alt="" className="w-20 h-16 rounded border" style={{ objectFit: content.image_fit || 'cover', objectPosition: content.image_position || 'center' }} /><select value={content.image_fit || 'contain'} onChange={e => updateSectionContent(tplSec, 'image_fit', e.target.value)} className="w-20 text-[8px] border rounded px-1 py-0.5"><option value="cover">Cover</option><option value="contain">Contain</option><option value="fill">Fill</option></select></div>)}</div></div>)}
+                                        {(isDark || tplSec.section_type === 'journey') && (
+                                          <div>
+                                            <Label className="text-[10px]">
+                                              {tplSec.section_type === 'journey' ? 'Image after content (optional)' : 'Image'}
+                                            </Label>
+                                            <div className="flex gap-3 items-start">
+                                              <div className="flex-1">
+                                                <ImageUploader value={content.image_url || ''} onChange={(url) => updateSectionContent(tplSec, 'image_url', url)} />
+                                              </div>
+                                              {content.image_url && (
+                                                <div className="flex-shrink-0 space-y-1">
+                                                  <img src={resolveImageUrl(content.image_url)} alt="" className="w-20 h-16 rounded border" style={{ objectFit: content.image_fit || 'cover', objectPosition: content.image_position || 'center' }} />
+                                                  <select value={content.image_fit || 'contain'} onChange={(e) => updateSectionContent(tplSec, 'image_fit', e.target.value)} className="w-20 text-[8px] border rounded px-1 py-0.5">
+                                                    <option value="cover">Cover</option>
+                                                    <option value="contain">Contain</option>
+                                                    <option value="fill">Fill</option>
+                                                  </select>
+                                                </div>
+                                              )}
+                                            </div>
+                                          </div>
+                                        )}
                                       </div>
                                     </div>
                                   );

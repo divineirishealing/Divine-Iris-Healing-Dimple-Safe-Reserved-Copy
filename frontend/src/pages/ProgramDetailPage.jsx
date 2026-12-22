@@ -434,6 +434,17 @@ export function ProgramDetailPage({ surface = 'website' } = {}) {
             {section.title ? <><SectionTitle style={section.title_style}>{section.title}</SectionTitle><GoldLine /></> : null}
             {section.subtitle && <SubtitleText style={section.subtitle_style}>{section.subtitle}</SubtitleText>}
             {section.body && <BodyText style={section.body_style} className="text-justify">{section.body}</BodyText>}
+            {section.image_url && (
+              <div className="mt-10 rounded-lg overflow-hidden">
+                <img
+                  src={resolveImageUrl(section.image_url)}
+                  alt={section.title || 'Journey'}
+                  className={`w-full ${section.image_fit === 'contain' ? '' : 'max-h-96'}`}
+                  style={{ objectFit: section.image_fit || 'cover', objectPosition: section.image_position || 'center' }}
+                  onError={(e) => { e.target.style.display = 'none'; }}
+                />
+              </div>
+            )}
           </div></div>
         </section>
       );

@@ -470,6 +470,25 @@ export default function DraftContentPanel({
                           className="text-xs font-mono"
                         />
                       </div>
+                      {sec.section_type === 'journey' && (
+                        <div className="mt-3">
+                          <Label className="text-[10px]">Image after content (optional)</Label>
+                          <p className="text-[9px] text-gray-400 mb-2">
+                            Shown below The Journey text on the public program page.
+                          </p>
+                          <ImageUploader
+                            value={sec.image_url || ''}
+                            onChange={(url) => updateDraftSection(idx, 'image_url', url)}
+                          />
+                          {sec.image_url && (
+                            <img
+                              src={resolveImageUrl(sec.image_url)}
+                              alt="Journey image preview"
+                              className="mt-2 max-h-32 w-full max-w-sm rounded border object-contain"
+                            />
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
