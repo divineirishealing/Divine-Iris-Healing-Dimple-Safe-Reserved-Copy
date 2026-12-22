@@ -46,7 +46,7 @@ export function resolveEnrollTierIndex(program, tierParam) {
 }
 
 export function programHasWebsiteVisibleTiers(program) {
-  return Boolean(program?.is_flagship && countWebsiteVisibleTiers(program) > 0);
+  return countWebsiteVisibleTiers(program) > 0;
 }
 
 /**
@@ -55,7 +55,10 @@ export function programHasWebsiteVisibleTiers(program) {
  */
 export function resolveCardPricingTierIndex(program, selectedWebsiteTier, hasWebsiteVisibleTiers) {
   if (hasWebsiteVisibleTiers) return selectedWebsiteTier;
-  if (program?.is_flagship && (program.duration_tiers?.length || 0) > 0) {
+  const tiered =
+    (program?.is_flagship || program?.is_upcoming)
+    && (program.duration_tiers?.length || 0) > 0;
+  if (tiered) {
     return 0;
   }
   return null;

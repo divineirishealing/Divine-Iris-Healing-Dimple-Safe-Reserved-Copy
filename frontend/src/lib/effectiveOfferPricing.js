@@ -56,9 +56,10 @@ export function resolveEffectiveOffer(source, currency) {
 
 export function pricingSourceForProgram(program, tierIndex = null) {
   const tiers = program?.duration_tiers || [];
-  const hasTiers = program?.is_flagship && tiers.length > 0;
-  const tier = hasTiers && tierIndex != null ? tiers[tierIndex] : null;
-  return tier || program;
+  if (tierIndex != null && tierIndex >= 0 && tierIndex < tiers.length) {
+    return tiers[tierIndex];
+  }
+  return program;
 }
 
 export function resolveProgramOffer(program, tierIndex, currency) {

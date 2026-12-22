@@ -79,11 +79,11 @@ export const CurrencyProvider = ({ children }) => {
   const getPrice = (item, tierIndex = null) => {
     if (!item) return 0;
     const tiers = item.duration_tiers || [];
-    const hasTiers = item.is_flagship && tiers.length > 0;
-    const tier = hasTiers && tierIndex !== null ? tiers[tierIndex] : null;
     const key = `price_${baseCurrency}`;
-    const baseAmount = tier ? (tier[key] || 0) : (item[key] || 0);
-    return toDisplay(baseAmount);
+    if (tierIndex != null && tierIndex >= 0 && tierIndex < tiers.length) {
+      return toDisplay(tiers[tierIndex][key] || 0);
+    }
+    return toDisplay(item[key] || 0);
   };
 
   // Get DISPLAY offer price (early bird while valid, else regular offer)
@@ -98,10 +98,11 @@ export const CurrencyProvider = ({ children }) => {
   const getBasePrice = (item, tierIndex = null) => {
     if (!item) return 0;
     const tiers = item.duration_tiers || [];
-    const hasTiers = item.is_flagship && tiers.length > 0;
-    const tier = hasTiers && tierIndex !== null ? tiers[tierIndex] : null;
     const key = `price_${baseCurrency}`;
-    return tier ? (tier[key] || 0) : (item[key] || 0);
+    if (tierIndex != null && tierIndex >= 0 && tierIndex < tiers.length) {
+      return tiers[tierIndex][key] || 0;
+    }
+    return item[key] || 0;
   };
 
   const getBaseOfferPrice = (item, tierIndex = null) => {

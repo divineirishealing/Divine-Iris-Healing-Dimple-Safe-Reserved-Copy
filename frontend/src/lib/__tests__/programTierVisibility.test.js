@@ -4,6 +4,7 @@ import {
   isValidWebsiteTierSelection,
   resolveEnrollTierIndex,
   countWebsiteVisibleTiers,
+  programHasWebsiteVisibleTiers,
   resolveCardPricingTierIndex,
 } from '../programTierVisibility';
 
@@ -48,5 +49,15 @@ describe('programTierVisibility', () => {
     };
     expect(resolveCardPricingTierIndex(allHidden, 0, false)).toBe(0);
     expect(resolveCardPricingTierIndex(awrp, 1, true)).toBe(1);
+  });
+
+  it('treats upcoming programs with visible tiers as tier-priced on cards', () => {
+    const upcoming = {
+      is_upcoming: true,
+      is_flagship: false,
+      duration_tiers: [{ label: 'Full program', visible_on_website: true, price_inr: 4999 }],
+    };
+    expect(programHasWebsiteVisibleTiers(upcoming)).toBe(true);
+    expect(resolveCardPricingTierIndex(upcoming, 0, true)).toBe(0);
   });
 });
