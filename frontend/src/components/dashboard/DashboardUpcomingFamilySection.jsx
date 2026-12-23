@@ -32,6 +32,7 @@ import {
   resolveEffectiveGuestTierForQuote,
   defaultTierForNewGuestSelection,
 } from './dashboardUpcomingHelpers';
+import { programUsesCatalogDurationTiers } from '../../lib/programTierVisibility';
 import {
   buildAnnualDashboardCartParticipants,
   buildGuestBucketByIdFromSelection,
@@ -1013,7 +1014,7 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
         const v = rawDt[pid];
         if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) continue;
         const tiers = prog.duration_tiers || [];
-        if (!prog.is_flagship || tiers.length === 0) continue;
+        if (!programUsesCatalogDurationTiers(prog) || tiers.length === 0) continue;
         dt[pid] = Math.max(0, Math.min(tiers.length - 1, Math.floor(v)));
       }
       if (Object.keys(dt).length > 0) {
@@ -1085,7 +1086,7 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
           const raw = dashboardTierByProgramPatch[pid];
           if (typeof raw !== 'number' || !Number.isFinite(raw)) continue;
           const tiers = prog.duration_tiers || [];
-          if (!prog.is_flagship || tiers.length === 0) continue;
+          if (!programUsesCatalogDurationTiers(prog) || tiers.length === 0) continue;
           const clamped = Math.max(0, Math.min(tiers.length - 1, Math.floor(raw)));
           next[pid] = clamped;
         }
@@ -1309,7 +1310,7 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
   const getDashboardTier = useCallback(
     (p) => {
       const tiers = p.duration_tiers || [];
-      if (!p.is_flagship || tiers.length === 0) return 0;
+      if (!programUsesCatalogDurationTiers(p) || tiers.length === 0) return 0;
       const saved = dashboardTierByProgram[p.id];
       if (typeof saved === 'number' && saved >= 0 && saved < tiers.length) return saved;
       // Prefer annual tier when effective annual portal access (CRM or subscription-shaped package)

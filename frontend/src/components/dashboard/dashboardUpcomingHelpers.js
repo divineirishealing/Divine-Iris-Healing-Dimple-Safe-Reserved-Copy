@@ -140,7 +140,7 @@ export function defaultTierForNewGuestSelection(program, uiTier, familyPaidTierI
     if (ny.length) return ny[0];
   }
   const tiers = program?.duration_tiers || [];
-  if (!program?.is_flagship || !tiers.length) return 0;
+  if (!programUsesCatalogDurationTiers(program) || !tiers.length) return 0;
   const u = typeof uiTier === 'number' && uiTier >= 0 && uiTier < tiers.length ? uiTier : 0;
   return u;
 }
