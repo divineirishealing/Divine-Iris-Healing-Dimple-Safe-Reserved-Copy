@@ -1,3 +1,5 @@
+import { programUsesCatalogDurationTiers } from '../../lib/programTierVisibility';
+
 /**
  * Normalize program ids for annual-package checklist matching (matches backend
  * `_canonical_site_program_id_for_annual_pkg`): trim; UUID strings compared case-insensitively.
@@ -19,7 +21,7 @@ export function canonicalSiteProgramId(raw) {
  */
 export function pickTierIndexForDashboard(program, preferAnnualTier) {
   const tiers = program?.duration_tiers || [];
-  if (!program?.is_flagship || tiers.length === 0) return null;
+  if (!programUsesCatalogDurationTiers(program)) return null;
   if (preferAnnualTier) {
     const idx = tiers.findIndex((t) => {
       const l = (t.label || '').toLowerCase();
@@ -33,7 +35,7 @@ export function pickTierIndexForDashboard(program, preferAnnualTier) {
 /** True when this duration tier is year-long (Annual) — family add-ons need a separate paid tier for quoting. */
 export function programTierIsYearLong(program, tierIndex) {
   const tiers = program?.duration_tiers || [];
-  if (!program?.is_flagship || !tiers.length) return false;
+  if (!programUsesCatalogDurationTiers(program) || !tiers.length) return false;
   const i =
     typeof tierIndex === 'number' && tierIndex >= 0 && tierIndex < tiers.length ? tierIndex : 0;
   const t = tiers[i];
@@ -45,7 +47,7 @@ export function programTierIsYearLong(program, tierIndex) {
 /** Tier indices that are not year-long (for “family seats” duration picker). */
 export function nonYearLongTierIndices(program) {
   const tiers = program?.duration_tiers || [];
-  if (!program?.is_flagship || !tiers.length) return [];
+  if (!programUsesCatalogDurationTiers(program) || !tiers.length) return [];
   const out = [];
   for (let i = 0; i < tiers.length; i += 1) {
     if (!programTierIsYearLong(program, i)) out.push(i);

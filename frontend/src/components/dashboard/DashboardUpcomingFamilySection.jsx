@@ -559,7 +559,7 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
   const rawInrProgramPrice = useCallback((item, tierIndex = null) => {
     if (!item) return 0;
     const tiers = item.duration_tiers || [];
-    const hasTiers = item.is_flagship && tiers.length > 0;
+    const hasTiers = (item.is_flagship || item.is_upcoming) && tiers.length > 0;
     const tier = hasTiers && tierIndex !== null ? tiers[tierIndex] : null;
     const key = 'price_inr';
     return tier ? tier[key] || 0 : item[key] || 0;
@@ -733,7 +733,7 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
       if (!item) return 0;
       const c = (portalQuoteCurrency || 'inr').toLowerCase();
       const tiers = item.duration_tiers || [];
-      const hasTiers = item.is_flagship && tiers.length > 0;
+      const hasTiers = (item.is_flagship || item.is_upcoming) && tiers.length > 0;
       const tier = hasTiers && tierIndex != null ? tiers[tierIndex] : null;
       const key = `price_${c}`;
       return tier ? Number(tier[key] || 0) : Number(item[key] || 0);
@@ -1402,7 +1402,8 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
             }
           }
 
-          const flagship = p.is_flagship && (p.duration_tiers || []).length > 0;
+          const flagship =
+            (p.is_flagship || p.is_upcoming) && (p.duration_tiers || []).length > 0;
           const groups = guestTierGroups(p, ids, draft, uiTier, needsFamilyPaidTier);
 
           const quotePart = async (tierIdx, familyIdsList, bj) => {

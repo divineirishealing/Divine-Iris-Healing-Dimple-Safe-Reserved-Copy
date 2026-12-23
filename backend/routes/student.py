@@ -1110,10 +1110,15 @@ def _tier_unit_price(program: dict, tier_index: Optional[int], cur: str) -> floa
 
 def _tier_list_unit_price(program: dict, tier_index: Optional[int], cur: str) -> float:
     """Published list price only (no tier offer_price), aligned with public site list column."""
+    from utils.effective_pricing import program_uses_duration_tier_catalog
+
     cur = (cur or "aed").lower()
     tiers = program.get("duration_tiers") or []
-    if program.get("is_flagship") and tiers and tier_index is not None and 0 <= tier_index < len(tiers):
-        t = tiers[tier_index]
+    ti = tier_index
+    if program_uses_duration_tier_catalog(program) and ti is None and tiers:
+        ti = 0
+    if program_uses_duration_tier_catalog(program) and ti is not None and 0 <= ti < len(tiers):
+        t = tiers[ti]
     else:
         t = program
     return float(t.get(f"price_{cur}", 0) or 0)
@@ -1130,8 +1135,10 @@ def _portal_tier_unit_price(
 def _pick_self_and_family_tier_indices(
     program: dict, tier_index_override: Optional[int] = None
 ) -> Tuple[Optional[int], Optional[int]]:
+    from utils.effective_pricing import program_uses_duration_tier_catalog
+
     tiers = program.get("duration_tiers") or []
-    if not program.get("is_flagship") or not tiers:
+    if not program_uses_duration_tier_catalog(program) or not tiers:
         return None, None
     if tier_index_override is not None:
         try:
@@ -1262,7 +1269,9 @@ def _coalesce_tier_index_for_flagship_portal(program: Optional[dict], tier_index
         return ti if ti >= 0 else 0
     if not isinstance(program, dict):
         return None
-    if program.get("is_flagship") and (program.get("duration_tiers") or []):
+    from utils.effective_pricing import program_uses_duration_tier_catalog
+
+    if program_uses_duration_tier_catalog(program) and (program.get("duration_tiers") or []):
         return 0
     return None
 
@@ -2933,8 +2942,10 @@ async def dashboard_quote(
 
 def _dashboard_tier_index_for_preview(program: dict, annual_dashboard_access: bool) -> Optional[int]:
     """Match dashboard UI: Annual access prefers year-long tier; else first tier."""
+    from utils.effective_pricing import program_uses_duration_tier_catalog
+
     tiers = program.get("duration_tiers") or []
-    if not program.get("is_flagship") or not tiers:
+    if not program_uses_duration_tier_catalog(program) or not tiers:
         return None
     if annual_dashboard_access:
         for i, t in enumerate(tiers):

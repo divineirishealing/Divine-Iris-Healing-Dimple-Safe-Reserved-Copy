@@ -56,6 +56,16 @@ def resolve_effective_offer(
     return offer, text, False
 
 
+def program_uses_duration_tier_catalog(program: Optional[Dict[str, Any]]) -> bool:
+    """Flagship and upcoming programs often store list/offer prices only on ``duration_tiers`` (Pricing Hub)."""
+    if not program:
+        return False
+    tiers = program.get("duration_tiers") or []
+    if not tiers:
+        return False
+    return bool(program.get("is_flagship") or program.get("is_upcoming"))
+
+
 def resolve_program_offer(
     program: Dict[str, Any], tier_index: Optional[int], currency: str
 ) -> Tuple[float, str, bool]:
@@ -66,6 +76,8 @@ def resolve_program_offer(
             ti = int(tier_index)
         except (TypeError, ValueError):
             ti = None
+    if program_uses_duration_tier_catalog(program) and ti is None:
+        ti = 0
     if tiers and ti is not None and 0 <= ti < len(tiers):
         return resolve_effective_offer(tiers[ti], currency)
     return resolve_effective_offer(program, currency)

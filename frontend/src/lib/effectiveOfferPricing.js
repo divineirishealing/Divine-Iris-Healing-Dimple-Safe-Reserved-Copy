@@ -1,5 +1,7 @@
 /** Early-bird vs regular offer pricing — shared by cards, checkout, and admin previews. */
 
+import { programUsesCatalogDurationTiers } from './programTierVisibility';
+
 export function parsePricingDate(dateStr) {
   if (!dateStr || typeof dateStr !== 'string') return null;
   const trimmed = dateStr.trim();
@@ -56,8 +58,12 @@ export function resolveEffectiveOffer(source, currency) {
 
 export function pricingSourceForProgram(program, tierIndex = null) {
   const tiers = program?.duration_tiers || [];
-  if (tierIndex != null && tierIndex >= 0 && tierIndex < tiers.length) {
-    return tiers[tierIndex];
+  let ti = tierIndex;
+  if (programUsesCatalogDurationTiers(program) && (ti == null || ti < 0)) {
+    ti = 0;
+  }
+  if (ti != null && ti >= 0 && ti < tiers.length) {
+    return tiers[ti];
   }
   return program;
 }

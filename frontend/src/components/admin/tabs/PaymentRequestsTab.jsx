@@ -86,9 +86,11 @@ function paymentRequestToDuplicateForm(req) {
         ? 'fixed_schedule'
         : 'single',
     installments_enabled: !!req.installments_enabled,
-    num_installments: (req.installment_plan || '').toLowerCase() === 'flexi'
-      ? '0'
-      : String(req.num_installments || 3),
+    num_installments: (() => {
+      if ((req.installment_plan || '').toLowerCase() === 'flexi') return '0';
+      if (!req.installments_enabled) return '3';
+      return equalInstallmentSelectValue(req.num_installments || 3);
+    })(),
     installment_plan: req.installment_plan || 'equal',
     installment_down_pct: String(req.installment_down_pct ?? 25),
     installment_emi_count: String(req.installment_emi_count ?? 9),
@@ -98,8 +100,26 @@ function paymentRequestToDuplicateForm(req) {
   };
 }
 
+/** Allowed values in the equal-installments dropdown (must stay in sync with backend 2–12 rule). */
+const EQUAL_INSTALLMENT_OPTIONS = [2, 3, 4, 5, 6, 8, 10, 12];
+
+/** Parse admin equal-installment count for API (2–12). */
+function parseEqualInstallmentCount(raw, fallback = 2) {
+  const n = parseInt(String(raw ?? '').trim(), 10);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(2, Math.min(12, n));
+}
+
+/** Coerce stored form value to a valid <select> value (fixes stale `1` from single-pay links). */
+function equalInstallmentSelectValue(raw) {
+  const n = parseEqualInstallmentCount(raw, 2);
+  if (EQUAL_INSTALLMENT_OPTIONS.includes(n)) return String(n);
+  const next = EQUAL_INSTALLMENT_OPTIONS.find((x) => x >= n);
+  return String(next ?? 12);
+}
+
 function splitInstallmentAmounts(total, n) {
-  const count = Math.max(2, Math.min(12, parseInt(n, 10) || 2));
+  const count = parseEqualInstallmentCount(n, 2);
   const centsTotal = Math.round((parseFloat(total) || 0) * 100);
   if (centsTotal <= 0) return [];
   const base = Math.floor(centsTotal / count);
@@ -403,7 +423,7 @@ function applyPaymentModeChange(mode, f, annualCtx) {
       ? '10'
       : plan === 'down_then_emi'
         ? String(1 + clampEmiCount(f.installment_emi_count))
-        : (f.num_installments || '3'),
+        : equalInstallmentSelectValue(f.num_installments || '3'),
     installment_down_pct: plan === 'quarter_then_monthly' ? '25' : f.installment_down_pct,
     installment_emi_count: plan === 'quarter_then_monthly' ? '9' : f.installment_emi_count,
   };
@@ -1294,7 +1314,7 @@ export default function PaymentRequestsTab() {
           payload.installment_emi_count = clampEmiCount(form.installment_emi_count);
           payload.num_installments = 1 + payload.installment_emi_count;
         } else {
-          payload.num_installments = parseInt(form.num_installments, 10) || 3;
+          payload.num_installments = parseEqualInstallmentCount(form.num_installments, 2);
         }
       }
       const created = await axios.post(`${API}/payment-requests`, payload, { headers: adminHeaders() });
@@ -1890,7 +1910,7 @@ export default function PaymentRequestsTab() {
                               ? '10'
                               : plan === 'down_then_emi'
                                 ? String(1 + clampEmiCount(f.installment_emi_count))
-                                : f.num_installments,
+                                : equalInstallmentSelectValue(f.num_installments),
                           }));
                         }}
                         className="mt-1 w-full h-9 border border-input rounded-md text-sm px-3 focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
@@ -1950,11 +1970,11 @@ export default function PaymentRequestsTab() {
                       <div>
                         <Label className="text-xs">Number of installments</Label>
                         <select
-                          value={form.num_installments}
+                          value={equalInstallmentSelectValue(form.num_installments)}
                           onChange={(e) => set('num_installments', e.target.value)}
                           className="mt-1 w-full h-9 border border-input rounded-md text-sm px-3 focus:outline-none focus:ring-1 focus:ring-[#D4AF37]"
                         >
-                          {[2, 3, 4, 5, 6, 8, 10, 12].map((n) => (
+                          {EQUAL_INSTALLMENT_OPTIONS.map((n) => (
                             <option key={n} value={String(n)}>{n} payments</option>
                           ))}
                         </select>

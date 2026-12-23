@@ -449,7 +449,8 @@ export default function DashboardUpcomingProgramRowItem({
   /** Portal quote rows override catalog — only when annual/cohort portal pricing applies. */
   const quoteForDisplay = websiteCatalogPricing ? null : aq;
   const tiers = p.duration_tiers || [];
-  const hasTiers = p.is_flagship && tiers.length > 0;
+  const hasTiers =
+    (p.is_flagship || p.is_upcoming) && tiers.length > 0;
   const familyPaidTierOptions = useMemo(() => nonYearLongTierIndices(p), [p]);
 
   const tierIdxForDisplay =

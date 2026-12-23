@@ -49,6 +49,12 @@ export function programHasWebsiteVisibleTiers(program) {
   return countWebsiteVisibleTiers(program) > 0;
 }
 
+/** Pricing Hub / portal: list & offer prices on duration_tiers (flagship + upcoming). */
+export function programUsesCatalogDurationTiers(program) {
+  const tiers = program?.duration_tiers || [];
+  return tiers.length > 0 && !!(program?.is_flagship || program?.is_upcoming);
+}
+
 /**
  * Tier index for homepage card pricing. Flagship prices usually live on duration_tiers;
  * if every tier is "hidden on website", fall back to catalog tier 0 instead of program-level $0 → "FREE".

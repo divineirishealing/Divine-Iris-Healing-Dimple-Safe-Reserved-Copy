@@ -94,3 +94,20 @@ def test_tier_unit_price_prefers_early_bird_over_offer():
     }
     assert _tier_unit_price(program, None, "inr") == 4200
     assert _tier_list_unit_price(program, None, "inr") == 21000
+
+
+def test_upcoming_program_uses_first_duration_tier_when_tier_index_omitted():
+    from routes.student import _tier_list_unit_price, _tier_unit_price
+
+    program = {
+        "is_flagship": False,
+        "is_upcoming": True,
+        "price_inr": 0,
+        "duration_tiers": [
+            {"price_inr": 18999, "offer_price_inr": 15999},
+        ],
+    }
+    price, _, _ = resolve_program_offer(program, None, "inr")
+    assert price == 15999
+    assert _tier_unit_price(program, None, "inr") == 15999
+    assert _tier_list_unit_price(program, None, "inr") == 18999

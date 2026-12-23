@@ -78,12 +78,9 @@ export const CurrencyProvider = ({ children }) => {
   // Get DISPLAY price (local currency amount) for showing to user
   const getPrice = (item, tierIndex = null) => {
     if (!item) return 0;
-    const tiers = item.duration_tiers || [];
     const key = `price_${baseCurrency}`;
-    if (tierIndex != null && tierIndex >= 0 && tierIndex < tiers.length) {
-      return toDisplay(tiers[tierIndex][key] || 0);
-    }
-    return toDisplay(item[key] || 0);
+    const source = pricingSourceForProgram(item, tierIndex);
+    return toDisplay(source[key] || 0);
   };
 
   // Get DISPLAY offer price (early bird while valid, else regular offer)
@@ -97,12 +94,9 @@ export const CurrencyProvider = ({ children }) => {
   // Get BASE price (for Stripe payment — not for display)
   const getBasePrice = (item, tierIndex = null) => {
     if (!item) return 0;
-    const tiers = item.duration_tiers || [];
     const key = `price_${baseCurrency}`;
-    if (tierIndex != null && tierIndex >= 0 && tierIndex < tiers.length) {
-      return tiers[tierIndex][key] || 0;
-    }
-    return item[key] || 0;
+    const source = pricingSourceForProgram(item, tierIndex);
+    return source[key] || 0;
   };
 
   const getBaseOfferPrice = (item, tierIndex = null) => {

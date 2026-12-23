@@ -82,6 +82,23 @@ def test_resolve_installment_setup_flexi_via_payment_mode():
     assert setup["payment_mode"] == "flexi"
 
 
+def test_resolve_installment_setup_equal_two_installments():
+    from routes.payment_requests import CreatePaymentRequestBody, _resolve_installment_setup
+
+    body = CreatePaymentRequestBody(
+        title="SoulSync Annual",
+        amount=151_200,
+        currency="inr",
+        payment_mode="fixed_schedule",
+        installments_enabled=True,
+        installment_plan="equal",
+        num_installments=2,
+    )
+    setup = _resolve_installment_setup(body)
+    assert setup["installment_plan"] == "equal"
+    assert setup["num_installments"] == 2
+
+
 def test_checkout_state_flexi_installments():
     row = {
         "amount": 1000,
