@@ -35,7 +35,7 @@ function normalizeCustomSection(section) {
     title_style: section.title_style,
     subtitle_style: section.subtitle_style,
     body_style: section.body_style,
-    is_enabled: true,
+    is_enabled: section.is_enabled !== false,
     order: Number(section.order ?? 50),
   };
 }

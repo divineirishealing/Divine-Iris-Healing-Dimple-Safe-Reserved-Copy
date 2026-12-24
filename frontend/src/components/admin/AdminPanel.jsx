@@ -975,26 +975,59 @@ const AdminPanel = ({ onLogout }) => {
                             if (secTemplate.length === 0) return <p className="text-xs text-gray-400 text-center py-4 border border-dashed rounded">No section template defined. Go to <strong>Page Headers</strong>.</p>;
                             const existing = programForm.content_sections || [];
                             const findContent = (tplSec) => existing.find(s => s.id === tplSec.id || s.section_type === tplSec.section_type) || {};
-                            const updateSectionContent = (tplSec, field, val) => {
+                            const upsertSection = (tplSec, patch) => {
                               const sections = [...(programForm.content_sections || [])];
-                              const matchIdx = sections.findIndex(s => s.id === tplSec.id || s.section_type === tplSec.section_type);
-                              if (matchIdx >= 0) { sections[matchIdx] = { ...sections[matchIdx], [field]: val }; }
-                              else { sections.push({ id: tplSec.id, section_type: tplSec.section_type, title: tplSec.default_title || '', subtitle: tplSec.default_subtitle || '', body: '', image_url: '', is_enabled: true, order: tplSec.order, [field]: val }); }
+                              const matchIdx = sections.findIndex(
+                                (s) => s.id === tplSec.id || s.section_type === tplSec.section_type,
+                              );
+                              const base = {
+                                id: tplSec.id,
+                                section_type: tplSec.section_type,
+                                title: tplSec.default_title || '',
+                                subtitle: tplSec.default_subtitle || '',
+                                body: '',
+                                image_url: '',
+                                is_enabled: true,
+                                order: tplSec.order,
+                              };
+                              if (matchIdx >= 0) {
+                                sections[matchIdx] = { ...sections[matchIdx], ...patch };
+                              } else {
+                                sections.push({ ...base, ...patch });
+                              }
                               setProgramForm({ ...programForm, content_sections: sections });
+                            };
+                            const updateSectionContent = (tplSec, field, val) => {
+                              upsertSection(tplSec, { [field]: val });
                             };
                             return (
                               <div className="space-y-3">
                                 {secTemplate.filter(t => t.is_enabled !== false).map((tplSec, tIdx) => {
                                   const content = findContent(tplSec);
+                                  const sectionOnPage = content.is_enabled !== false;
                                   const typeLabels = { journey: 'The Journey', who_for: 'Who It Is For?', experience: 'Your Experience', why_now: 'Why You Need This Now?', custom: 'Custom' };
                                   const typeLabel = typeLabels[tplSec.section_type] || tplSec.default_title || 'Section';
                                   const isDark = tplSec.section_type === 'experience';
                                   const typeColor = { journey: 'bg-blue-50 border-blue-200', who_for: 'bg-amber-50 border-amber-200', experience: 'bg-gray-800 border-gray-600', why_now: 'bg-green-50 border-green-200', custom: 'bg-white border-gray-200' }[tplSec.section_type] || 'bg-white border-gray-200';
                                   return (
-                                    <div key={tplSec.id} className="border rounded-lg overflow-hidden" data-testid={`section-editor-${tIdx}`}>
-                                      <div className={`px-4 py-2 border-b ${typeColor} flex items-center gap-2`}>
+                                    <div
+                                      key={tplSec.id}
+                                      className={`border rounded-lg overflow-hidden ${sectionOnPage ? '' : 'opacity-70'}`}
+                                      data-testid={`section-editor-${tIdx}`}
+                                    >
+                                      <div className={`px-4 py-2 border-b ${typeColor} flex items-center gap-2 flex-wrap`}>
                                         <span className={`text-[10px] font-bold ${isDark ? 'text-yellow-400' : 'text-gray-700'}`}>#{tIdx + 1} {typeLabel}</span>
                                         {isDark && <span className="text-[8px] px-1.5 py-0.5 bg-black/30 text-white rounded">Dark Background</span>}
+                                        {!sectionOnPage && (
+                                          <span className="text-[8px] px-1.5 py-0.5 bg-gray-200 text-gray-700 rounded">Hidden on public page</span>
+                                        )}
+                                        <label className={`ml-auto flex items-center gap-1.5 text-[10px] ${isDark ? 'text-gray-200' : 'text-gray-600'}`}>
+                                          <Switch
+                                            checked={sectionOnPage}
+                                            onCheckedChange={(v) => updateSectionContent(tplSec, 'is_enabled', v)}
+                                          />
+                                          Show on page
+                                        </label>
                                       </div>
                                       <div className="p-4 bg-white">
                                         <div className="grid md:grid-cols-2 gap-3 mb-3">

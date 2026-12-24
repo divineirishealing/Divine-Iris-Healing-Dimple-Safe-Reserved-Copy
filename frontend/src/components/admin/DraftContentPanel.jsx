@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import { Button } from '../ui/button';
+import { Switch } from '../ui/switch';
 import { Input } from '../ui/input';
 import { Textarea } from '../ui/textarea';
 import { Label } from '../ui/label';
@@ -378,22 +379,36 @@ export default function DraftContentPanel({
                 const colClass = TYPE_COLOR[sec.section_type] || 'bg-white border-gray-200';
                 const label = TYPE_LABELS[sec.section_type] || 'Section';
                 const hasContent = sectionHasContent(sec);
+                const sectionOnPage = sec.is_enabled !== false;
                 const bodyLen = (sec.body || '').length;
                 return (
-                  <div key={sec.id || idx} className={`border rounded-lg overflow-hidden ${!hasContent ? 'opacity-75' : ''}`}>
+                  <div
+                    key={sec.id || idx}
+                    className={`border rounded-lg overflow-hidden ${!sectionOnPage ? 'opacity-65' : !hasContent ? 'opacity-75' : ''}`}
+                  >
                     <div className={`px-4 py-2 border-b ${colClass} flex items-center gap-2 flex-wrap`}>
                       <span className={`text-[10px] font-bold ${isDark ? 'text-yellow-400' : 'text-gray-700'}`}>
                         #{idx + 1} {label}
                         {sec.id && sec.id !== sec.section_type ? ` (${sec.id})` : ''}
                       </span>
-                      {!hasContent && (
+                      {!sectionOnPage && (
+                        <span className="text-[8px] px-1.5 py-0.5 bg-gray-200 text-gray-700 rounded">Hidden on public page</span>
+                      )}
+                      {!hasContent && sectionOnPage && (
                         <span className="text-[8px] px-1.5 py-0.5 bg-gray-200 text-gray-600 rounded">Blank — hidden on live page</span>
                       )}
                       {hasContent && bodyLen > 0 && (
                         <span className="text-[8px] px-1.5 py-0.5 bg-emerald-100 text-emerald-800 rounded">{bodyLen.toLocaleString()} chars</span>
                       )}
                       {isDark && <span className="text-[8px] px-1.5 py-0.5 bg-black/30 text-white rounded">Dark bg</span>}
-                      <span className="ml-auto text-[9px] text-purple-500 font-semibold">DRAFT</span>
+                      <label className={`ml-auto flex items-center gap-1.5 text-[10px] ${isDark ? 'text-gray-200' : 'text-gray-600'}`}>
+                        <Switch
+                          checked={sectionOnPage}
+                          onCheckedChange={(v) => updateDraftSection(idx, 'is_enabled', v)}
+                        />
+                        Show on page
+                      </label>
+                      <span className="text-[9px] text-purple-500 font-semibold">DRAFT</span>
                     </div>
                     <div className="p-4 bg-white">
                       {!hasContent && (

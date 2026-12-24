@@ -47,6 +47,20 @@ describe('buildProgramPageSections', () => {
     expect(sections[1].subtitle).toBe('A Sacred Invitation for those who resonate');
   });
 
+  it('omits standard sections when is_enabled is false for this program', () => {
+    const program = {
+      content_sections: [
+        { id: 'who_for', section_type: 'who_for', body: 'Line', is_enabled: false },
+        { id: 'experience', section_type: 'experience', body: 'X', is_enabled: true },
+      ],
+    };
+    const sections = buildProgramPageSections(program, {
+      program_section_template: DEFAULT_PROGRAM_SECTION_TEMPLATE,
+    });
+    expect(sections.map((s) => s.section_type)).not.toContain('who_for');
+    expect(sections.map((s) => s.section_type)).toContain('experience');
+  });
+
   it('inserts enabled custom sections by order', () => {
     const program = {
       description: 'Intro',
