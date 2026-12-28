@@ -24,12 +24,11 @@ def snapshot_chosen_tier_from_program(program: Optional[dict], tier_index: Any) 
     """
     if not isinstance(program, dict):
         return {}
+    from utils.effective_pricing import resolve_catalog_tier_index
+
     tiers = program.get("duration_tiers") or []
-    try:
-        ti = int(tier_index) if tier_index is not None and str(tier_index).strip() != "" else None
-    except (TypeError, ValueError):
-        ti = None
-    if ti is None or ti < 0 or ti >= len(tiers):
+    ti = resolve_catalog_tier_index(program, tier_index)
+    if ti is None:
         return {}
     row = tiers[ti]
     if not isinstance(row, dict):
@@ -593,7 +592,18 @@ async def enrollment_checkout_prepare(
             if dcap >= 0 and dcap > 0:
                 ft_cap = float(final_total)
                 if ft_cap > 0:
-                    final_total = round(min(ft_cap, dcap), 2)
+                    cur_l = str(currency or "").lower()
+                    under_tol = 500.0 if cur_l == "inr" else 5.0
+                    if dcap + under_tol < ft_cap:
+                        logger.warning(
+                            "Portal declared payable %.2f below server %.2f — using server (enrollment=%s)",
+                            dcap,
+                            ft_cap,
+                            enrollment_id,
+                        )
+                        final_total = round(ft_cap, 2)
+                    else:
+                        final_total = round(min(ft_cap, dcap), 2)
                 else:
                     final_total = round(dcap, 2)
         except (TypeError, ValueError):
@@ -663,7 +673,16 @@ async def enrollment_checkout_prepare(
         "item_title": item.get("title", "") if item else "",
     }
     if data.item_type == "program":
-        item_set.update(snapshot_chosen_tier_from_program(item, getattr(data, "tier_index", None)))
+        from utils.effective_pricing import resolve_catalog_tier_index
+
+        resolved_tier = resolve_catalog_tier_index(item, getattr(data, "tier_index", None))
+        if resolved_tier is not None:
+            try:
+                data.tier_index = resolved_tier
+            except (TypeError, ValueError, AttributeError):
+                pass
+            item_set["tier_index"] = resolved_tier
+        item_set.update(snapshot_chosen_tier_from_program(item, resolved_tier))
     from utils.home_coming_discount_scope import home_coming_catalog_checkout_from_context
 
     if home_coming_catalog_checkout_from_context(data):
@@ -711,6 +730,33 @@ async def enrollment_checkout_prepare(
         pricing_resp["pricing"]["total"] = final_total
 
     if final_total <= 0:
+        if not pay_as_you_wish_checkout and data.item_type in ("program", "session") and data.item_id:
+            from routes.enrollment import _per_person_price_for_program
+
+            coll = "programs" if data.item_type == "program" else "sessions"
+            catalog_row = item or await db[coll].find_one({"id": data.item_id}, {"_id": 0})
+            if catalog_row:
+                floor_pp = 0.0
+                if data.item_type == "program":
+                    floor_pp = float(
+                        _per_person_price_for_program(
+                            catalog_row, getattr(data, "tier_index", None), currency
+                        )
+                    )
+                else:
+                    from utils.effective_pricing import resolve_program_offer
+
+                    off, _, _ = resolve_program_offer(catalog_row, None, currency)
+                    floor_pp = float(off or 0)
+                floor_total = round(floor_pp * max(1, int(participant_count or 1)), 2)
+                if floor_total > 0:
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            "This program has a listed price but checkout total is zero. "
+                            "Refresh the page, choose your duration tier, and try again."
+                        ),
+                    )
         return {
             "kind": "free",
             "enrollment_id": enrollment_id,

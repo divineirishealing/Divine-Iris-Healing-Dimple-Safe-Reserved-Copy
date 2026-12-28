@@ -44,17 +44,12 @@ async def _attach_portal_ids_to_transaction(transaction: dict, enrollment: dict)
 
 def _per_person_price_for_program(program: dict, tier_index: Optional[int], currency: str) -> float:
     """Per-person price for cart checkout (early bird → offer → list)."""
-    from utils.effective_pricing import resolve_program_offer
+    from utils.effective_pricing import resolve_catalog_tier_index, resolve_program_offer
 
     cur = (currency or "aed").lower()
     tiers = program.get("duration_tiers") or []
-    ti = None
-    if tier_index is not None and str(tier_index).strip() != "":
-        try:
-            ti = int(tier_index)
-        except (TypeError, ValueError):
-            ti = None
-    has_tier = bool(tiers) and ti is not None and 0 <= ti < len(tiers)
+    ti = resolve_catalog_tier_index(program, tier_index)
+    has_tier = ti is not None
 
     if has_tier:
         tier = tiers[ti]
@@ -627,13 +622,14 @@ async def get_enrollment_pricing(enrollment_id: str, item_type: str, item_id: st
     all_india_checks_pass = inr_eligible  # kept for backward compat in response
 
     # ─── GET PRICE FROM TIER OR ITEM ───
-    from utils.effective_pricing import resolve_program_offer
+    from utils.effective_pricing import resolve_catalog_tier_index, resolve_program_offer
 
     tiers = item.get("duration_tiers", [])
-    has_tier = tiers and tier_index is not None and 0 <= tier_index < len(tiers)
+    ti = resolve_catalog_tier_index(item, tier_index)
+    has_tier = ti is not None
 
     if has_tier:
-        tier = tiers[tier_index]
+        tier = tiers[ti]
         price_aed = float(tier.get("price_aed", 0))
         price_inr = float(tier.get("price_inr", 0))
         price_usd = float(tier.get("price_usd", 0))
@@ -643,7 +639,7 @@ async def get_enrollment_pricing(enrollment_id: str, item_type: str, item_id: st
         price_usd = float(item.get("price_usd", 0))
 
     offer_price, offer_text_resolved, is_early_bird = resolve_program_offer(
-        item, tier_index if has_tier else None, allowed_currency
+        item, ti, allowed_currency
     )
 
     # Pick list price directly from pricing hub — no cross-currency calculation

@@ -56,6 +56,24 @@ def resolve_effective_offer(
     return offer, text, False
 
 
+def resolve_catalog_tier_index(program: Optional[Dict[str, Any]], tier_index: Optional[int]) -> Optional[int]:
+    """Map missing tier_index to tier 0 for flagship/upcoming catalog pricing."""
+    if not program:
+        return None
+    tiers = program.get("duration_tiers") or []
+    ti: Optional[int] = None
+    if tier_index is not None and str(tier_index).strip() != "":
+        try:
+            ti = int(tier_index)
+        except (TypeError, ValueError):
+            ti = None
+    if program_uses_duration_tier_catalog(program) and ti is None and tiers:
+        ti = 0
+    if tiers and ti is not None and 0 <= ti < len(tiers):
+        return ti
+    return None
+
+
 def program_uses_duration_tier_catalog(program: Optional[Dict[str, Any]]) -> bool:
     """Flagship and upcoming programs often store list/offer prices only on ``duration_tiers`` (Pricing Hub)."""
     if not program:

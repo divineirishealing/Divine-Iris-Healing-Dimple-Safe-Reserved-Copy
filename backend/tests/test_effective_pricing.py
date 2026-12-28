@@ -1,7 +1,12 @@
 """Unit tests for early bird vs offer price resolution."""
 from datetime import datetime, timedelta, timezone
 
-from utils.effective_pricing import is_early_bird_active, resolve_effective_offer, resolve_program_offer
+from utils.effective_pricing import (
+    is_early_bird_active,
+    resolve_catalog_tier_index,
+    resolve_effective_offer,
+    resolve_program_offer,
+)
 
 
 def _future_date(days: int = 7) -> str:
@@ -111,3 +116,23 @@ def test_upcoming_program_uses_first_duration_tier_when_tier_index_omitted():
     assert price == 15999
     assert _tier_unit_price(program, None, "inr") == 15999
     assert _tier_list_unit_price(program, None, "inr") == 18999
+
+
+def test_resolve_catalog_tier_index_defaults_upcoming_to_zero():
+    program = {
+        "is_upcoming": True,
+        "duration_tiers": [{"price_inr": 5100}, {"price_inr": 12600}],
+    }
+    assert resolve_catalog_tier_index(program, None) == 0
+    assert resolve_catalog_tier_index(program, 1) == 1
+
+
+def test_per_person_price_uses_tier_list_when_offer_missing():
+    from routes.enrollment import _per_person_price_for_program
+
+    program = {
+        "is_upcoming": True,
+        "price_inr": 0,
+        "duration_tiers": [{"price_inr": 3000, "offer_price_inr": 0}],
+    }
+    assert _per_person_price_for_program(program, None, "inr") == 3000.0

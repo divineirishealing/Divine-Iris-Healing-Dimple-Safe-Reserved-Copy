@@ -28,7 +28,11 @@ import {
 import { catalogPayAsYouWishEnabled, catalogPayAsYouWishMinimumInCurrency } from '../lib/payAsYouWish';
 import { getOfferCountdownDeadline, resolveProgramOffer, parsePricingDate } from '../lib/effectiveOfferPricing';
 import { resolveProgramDurationDisplay } from '../lib/programDurationDisplay';
-import { resolveEnrollTierIndex, programHasWebsiteVisibleTiers } from '../lib/programTierVisibility';
+import {
+  resolveEnrollTierIndex,
+  programHasWebsiteVisibleTiers,
+  programUsesCatalogDurationTiers,
+} from '../lib/programTierVisibility';
 import { sessionBookingFromParams } from '../lib/sessionBookingPayload';
 import { formatSessionCalendarDateLabel } from '../lib/sessionCalendarSlots';
 import { setCheckoutSurface } from '../lib/checkoutSurfaceStorage';
@@ -322,9 +326,19 @@ function EnrollmentPage() {
 
   // Resolve tier once program loads (?tier= from links; default first website-visible tier).
   useEffect(() => {
-    if (!item?.is_flagship || !(item.duration_tiers?.length > 0)) return;
+    if (!(item?.duration_tiers?.length > 0)) return;
+    if (!item?.is_flagship && !programUsesCatalogDurationTiers(item) && !programHasWebsiteVisibleTiers(item)) {
+      return;
+    }
     setSelectedTier(resolveEnrollTierIndex(item, tierParam));
-  }, [item?.id, item?.duration_tiers, tierParam]);
+  }, [item?.id, item?.duration_tiers, item?.is_flagship, item?.is_upcoming, tierParam]);
+
+  const checkoutTierIndex = useMemo(() => {
+    if (!item) return selectedTier;
+    if (selectedTier != null && selectedTier !== '') return selectedTier;
+    if ((item.duration_tiers || []).length > 0) return resolveEnrollTierIndex(item, tierParam);
+    return selectedTier;
+  }, [item, selectedTier, tierParam]);
   const [enrollmentId, setEnrollmentId] = useState(null);
   const goBackFromPayStep = useCallback(() => {
     if (!sourceDashboard) {
@@ -1009,14 +1023,14 @@ function EnrollmentPage() {
         enrollment_id: enrollmentId, item_type: type, item_id: id, currency: priceCurrency,
         display_currency: priceCurrency, display_rate: isPrimary ? 1 : undefined,
         origin_url: window.location.origin, promo_code: promoResult?.code || null,
-        tier_index: selectedTier,
+        tier_index: checkoutTierIndex ?? 0,
         points_to_redeem: pointsSummary?.enabled ? Math.max(0, parseInt(String(pointsToRedeem), 10) || 0) : 0,
         portal_checkout_cancel: sourceDashboard,
         browser_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         browser_languages: navigator.languages ? [...navigator.languages] : [navigator.language],
         cart_items: type === 'session' ? [{
           program_id: id,
-          tier_index: selectedTier ?? 0,
+          tier_index: checkoutTierIndex ?? 0,
           participants_count: participants.length,
           booking_date: sessionBookingPayload.session_booking_date,
           booking_time: sessionBookingPayload.session_booking_time,
@@ -1050,14 +1064,14 @@ function EnrollmentPage() {
         display_rate: isPrimary ? 1 : undefined,
         origin_url: window.location.origin,
         promo_code: promoResult?.code || null,
-        tier_index: selectedTier,
+        tier_index: checkoutTierIndex ?? 0,
         points_to_redeem: pointsSummary?.enabled ? Math.max(0, parseInt(String(pointsToRedeem), 10) || 0) : 0,
         portal_checkout_cancel: sourceDashboard,
         browser_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         browser_languages: navigator.languages ? [...navigator.languages] : [navigator.language],
         cart_items: type === 'session' ? [{
           program_id: id,
-          tier_index: selectedTier ?? 0,
+          tier_index: checkoutTierIndex ?? 0,
           participants_count: participants.length,
           booking_date: sessionBookingPayload.session_booking_date,
           booking_time: sessionBookingPayload.session_booking_time,
