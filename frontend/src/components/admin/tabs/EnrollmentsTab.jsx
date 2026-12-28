@@ -293,26 +293,26 @@ function cartLinePerSeatLabel(line, enrollmentCurrency) {
   return formatCartMoney(line.unit_price, line.currency || enrollmentCurrency);
 }
 
+function enrollmentFromIndiaLandingPage(e, pay = {}) {
+  const created = String(pay.created_via || e.created_via || '').toLowerCase();
+  if (created === 'india_landing') return true;
+  return String(e.landing_path || '').startsWith('/india/');
+}
+
 function checkoutChannelKey(rowOrEnrollment) {
-  const ch = String(rowOrEnrollment?.checkout_channel || '').toLowerCase();
-  if (ch) return ch;
   const e = rowOrEnrollment || {};
   const pay = e.payment || {};
+  let ch = String(rowOrEnrollment?.checkout_channel || '').toLowerCase();
+  if (ch === 'india_page' && !enrollmentFromIndiaLandingPage(e, pay)) {
+    ch = 'stripe';
+  }
+  if (ch) return ch;
   const sid = String(pay.stripe_session_id || e.stripe_session_id || '');
   if (pay.razorpay_payment_link || pay.created_via === 'india_landing_plink') return 'india_qr';
-  if (
-    pay.payment_provider === 'razorpay'
-    || pay.razorpay_order_id
-    || sid.startsWith('rz_')
-    || e.india_site_checkout
-    || (Array.isArray(e.cart_items) && e.cart_items.length > 0)
-    || String(e.landing_path || '').startsWith('/india/')
-    || (String(e.currency || '').toLowerCase() === 'inr' && !sid.startsWith('cs_'))
-  ) {
-    return 'india_page';
-  }
+  if (enrollmentFromIndiaLandingPage(e, pay)) return 'india_page';
   const legacy = enrollmentOriginKey(e.enrollment_origin);
   if (legacy === 'dashboard' || legacy === 'payment_link') return legacy;
+  if (e.dashboard_checkout_ready || e.dashboard_mixed_total != null) return 'dashboard';
   return 'stripe';
 }
 

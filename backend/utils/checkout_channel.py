@@ -17,11 +17,25 @@ def checkout_channel_label(channel: str) -> str:
     return CHECKOUT_CHANNEL_LABELS.get(key, "Stripe" if key == "website" else (key or "Stripe"))
 
 
+def enrollment_from_india_landing_page(enrollment: dict, txn: Optional[dict] = None) -> bool:
+    """
+    True only when the booker started on a dedicated /india/* landing (or india_landing API).
+    Main www enroll / cart / free checkout must not match.
+    """
+    e = enrollment or {}
+    t = txn or {}
+    created_via = str(t.get("created_via") or e.get("created_via") or "").strip().lower()
+    if created_via == "india_landing":
+        return True
+    landing = str(e.get("landing_path") or "").strip()
+    return landing.startswith("/india/")
+
+
 def resolve_checkout_channel(enrollment: dict, txn: Optional[dict] = None) -> str:
     """
     Return a stable channel key for admin reports.
-    - stripe: international website / Stripe Checkout
-    - india_page: /india/* Razorpay form (incl. checkout_started before pay)
+    - stripe: www enroll, cart, Stripe Checkout, Razorpay on main site, free enrollments
+    - india_page: /india/* Razorpay landing only
     - india_qr: Razorpay Payment Link scanned from poster / WhatsApp QR
     """
     e = enrollment or {}
@@ -42,33 +56,26 @@ def resolve_checkout_channel(enrollment: dict, txn: Optional[dict] = None) -> st
     if str(utm.get("utm_medium") or "").strip().lower() == "razorpay_plink":
         return "india_qr"
 
-    landing = str(e.get("landing_path") or "").strip()
-    cart_items = e.get("cart_items") if isinstance(e.get("cart_items"), list) else []
-    has_cart = len(cart_items) > 0
-    india_site = e.get("india_site_checkout") in (True, "true", 1)
-
-    if created_via == "india_landing" or landing.startswith("/india/") or has_cart or india_site:
+    if enrollment_from_india_landing_page(e, t):
         return "india_page"
 
     provider = str(t.get("payment_provider") or "").strip().lower()
     pm = str(t.get("payment_method") or e.get("payment_method") or "").strip().lower()
     session = str(t.get("stripe_session_id") or e.get("stripe_session_id") or "").strip()
 
-    # Razorpay reuses stripe_session_id for rz_* internal session keys — not Stripe Checkout.
-    if provider == "razorpay" or pm == "razorpay" or session.startswith("rz_") or t.get("razorpay_order_id") or t.get("razorpay_payment_id"):
-        return "india_page"
-    if str(e.get("booker_country") or "").upper() == "IN" and str(e.get("currency") or "").lower() == "inr":
-        return "india_page"
-    if str(e.get("currency") or "").lower() == "inr" and not session.startswith("cs_"):
-        return "india_page"
-
     if provider == "stripe" or pm == "stripe" or session.startswith("cs_"):
+        return "stripe"
+    if session.startswith("free_") or t.get("is_free") or e.get("is_free"):
         return "stripe"
 
     stored = str(e.get("checkout_channel") or "").strip().lower()
     if stored in CHECKOUT_CHANNEL_LABELS:
+        # Normalize legacy mis-tags on main-site INR / Razorpay rows.
+        if stored == "india_page" and not enrollment_from_india_landing_page(e, t):
+            return "stripe"
         return stored
 
+    # Main-site Razorpay (rz_*), INR www enroll, etc. → website / Stripe bucket in admin.
     return "stripe"
 
 

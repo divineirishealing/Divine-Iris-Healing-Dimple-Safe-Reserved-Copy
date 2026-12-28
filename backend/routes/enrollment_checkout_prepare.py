@@ -161,6 +161,7 @@ async def enrollment_run_free_checkout(
     fake_session_id = f"free_{uuid.uuid4().hex[:12]}"
 
     from routes.india_payments import display_program_title_for_enrollment
+    from utils.checkout_channel import enrollment_from_india_landing_page
 
     free_item_title = display_program_title_for_enrollment(
         enrollment,
@@ -206,6 +207,9 @@ async def enrollment_run_free_checkout(
                 "status": "completed",
                 "stripe_session_id": fake_session_id,
                 "is_free": True,
+                "checkout_channel": (
+                    "india_page" if enrollment_from_india_landing_page(enrollment) else "stripe"
+                ),
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             }
         },

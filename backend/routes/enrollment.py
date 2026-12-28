@@ -22,6 +22,12 @@ db = client[os.environ['DB_NAME']]
 logger = logging.getLogger(__name__)
 
 
+def _checkout_channel_for_enrollment_razorpay(enrollment: dict) -> str:
+    from utils.checkout_channel import enrollment_from_india_landing_page
+
+    return "india_page" if enrollment_from_india_landing_page(enrollment) else "stripe"
+
+
 async def _attach_portal_ids_to_transaction(transaction: dict, enrollment: dict) -> None:
     """Link Stripe/manual enrollment payments to portal users for order history (matches India approval flow)."""
     be_norm = (enrollment.get("booker_email") or "").strip().lower()
@@ -923,6 +929,7 @@ async def enrollment_checkout(enrollment_id: str, data: EnrollmentSubmit, reques
                 "step": 4,
                 "status": "checkout_started",
                 "stripe_session_id": session.session_id,
+                "checkout_channel": "stripe",
                 "updated_at": datetime.now(timezone.utc).isoformat(),
                 **(
                     {"checkout_is_emi": bool(data.checkout_is_emi)}
@@ -1149,7 +1156,7 @@ async def enrollment_checkout_razorpay(enrollment_id: str, data: EnrollmentSubmi
                 "step": 4,
                 "status": "checkout_started",
                 "stripe_session_id": session_key,
-                "checkout_channel": "india_page",
+                "checkout_channel": _checkout_channel_for_enrollment_razorpay(enrollment),
                 "india_site_checkout": bool(india_site),
                 "updated_at": datetime.now(timezone.utc).isoformat(),
             }

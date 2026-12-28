@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import axios from 'axios';
 import Header from '../components/Header';
 import Footer from '../components/Footer';
@@ -31,7 +31,8 @@ import { resolveProgramDurationDisplay } from '../lib/programDurationDisplay';
 import { resolveEnrollTierIndex, programHasWebsiteVisibleTiers } from '../lib/programTierVisibility';
 import { sessionBookingFromParams } from '../lib/sessionBookingPayload';
 import { formatSessionCalendarDateLabel } from '../lib/sessionCalendarSlots';
-import { isIndiaCheckoutSurface } from '../lib/checkoutSurfaceStorage';
+import { setCheckoutSurface } from '../lib/checkoutSurfaceStorage';
+import { isIndiaSite } from '../lib/indiaHomeRoutes';
 import { loadRazorpayScript } from '../lib/razorpayCheckout';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -286,6 +287,7 @@ const ParticipantRow = ({ index, data, onChange, onRemove, canRemove, showReferr
 function EnrollmentPage() {
   const { type, id } = useParams();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const { toast } = useToast();
   const { user } = useAuth();
@@ -527,8 +529,14 @@ function EnrollmentPage() {
       .catch(() => {});
   }, [inrToken]);
 
+  // www /enroll uses Stripe for INR; Razorpay only on /india/* marketing URLs.
+  useEffect(() => {
+    setCheckoutSurface('website');
+  }, []);
+
+  const indiaRazorpayOnly = isIndiaSite(location.pathname);
+
   // Local price getters — INR hub (same as India): token, whitelist, user override, or currency detect
-  const indiaRazorpayOnly = isIndiaCheckoutSurface();
 
   const showIndiaHubPricing = useMemo(() => {
     if (indiaRazorpayOnly) return true;
@@ -819,15 +827,20 @@ function EnrollmentPage() {
       : total;
 
   const razorpayEligible = useMemo(() => {
-    if (!indiaRazorpayOnly && paymentSettings.enrollment_razorpay_enabled === false) return false;
+    if (!indiaRazorpayOnly) return false;
+    if (paymentSettings.enrollment_razorpay_enabled === false) return false;
     if (!razorpayConfig?.enabled || !enrollmentId) return false;
     if (String(priceCurrency || '').toLowerCase() !== 'inr') return false;
     if (displayCheckoutTotal <= 0) return false;
-    if (indiaRazorpayOnly) return true;
-    if (detectedCountry !== 'IN') return false;
-    if (String(bookerCountry || '').toUpperCase() !== 'IN') return false;
     return true;
-  }, [paymentSettings.enrollment_razorpay_enabled, razorpayConfig, enrollmentId, priceCurrency, detectedCountry, bookerCountry, displayCheckoutTotal, indiaRazorpayOnly]);
+  }, [
+    paymentSettings.enrollment_razorpay_enabled,
+    razorpayConfig,
+    enrollmentId,
+    priceCurrency,
+    displayCheckoutTotal,
+    indiaRazorpayOnly,
+  ]);
 
   const validatePromo = async () => {
     if (!promoCode.trim()) return;
@@ -1570,120 +1583,16 @@ function EnrollmentPage() {
                       </div>
                     )}
 
-                    {/* India + INR: Stripe and Razorpay together (global site only). */}
-                    {!indiaRazorpayOnly && detectedCountry === 'IN' && String(priceCurrency || '').toLowerCase() === 'inr' && displayCheckoutTotal > 0 && (
-                      <div className="mb-4" data-testid="india-stripe-razorpay-block">
-                        <div className="border-2 border-[#D4AF37] rounded-lg p-4 mb-3 bg-[#D4AF37]/5">
-                          <div className="flex items-center gap-2 mb-2 flex-wrap">
-                            <CreditCard size={16} className="text-[#D4AF37]" />
-                            <span className="text-sm font-semibold text-gray-900">Pay with card (Stripe)</span>
-                            <span className="text-[9px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">India & international cards</span>
-                          </div>
-                          <p className="text-[10px] text-gray-600 mb-2">
-                            Use the <strong>Pay</strong> button below for Stripe Checkout. Indian cards usually work; some banks require international usage enabled.
-                          </p>
-                          <p className="text-[9px] text-gray-400 italic">Pricing shown on the left is the program total in INR before India GST/platform — Stripe uses that list price unless you use Razorpay.</p>
+                    {!indiaRazorpayOnly && String(priceCurrency || '').toLowerCase() === 'inr' && displayCheckoutTotal > 0 && (
+                      <div className="mb-4 border-2 border-[#D4AF37] rounded-lg p-4 bg-[#D4AF37]/5" data-testid="www-inr-stripe-note">
+                        <div className="flex items-center gap-2 mb-2 flex-wrap">
+                          <CreditCard size={16} className="text-[#D4AF37]" />
+                          <span className="text-sm font-semibold text-gray-900">Pay with Stripe (INR)</span>
                         </div>
-
-                        {razorpayEligible && (
-                        <>
-                          <div className="relative my-3">
-                            <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-gray-200" /></div>
-                            <div className="relative flex justify-center"><span className="bg-white px-3 text-[10px] text-gray-400 uppercase">Or pay with Razorpay (India)</span></div>
-                          </div>
-                          <p className="text-[10px] text-gray-600 mb-2">
-                            Razorpay charges <strong>list price + GST % and platform %</strong> from Payment Settings (same rules as India receipts). UPI and other methods depend on your Razorpay dashboard; we request all standard methods.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={handleRazorpayCheckout}
-                            disabled={razorpayBusy || processing || !enrollmentId}
-                            className="flex items-center justify-between w-full border border-amber-200 rounded-lg p-4 hover:border-amber-500 hover:bg-amber-50/60 transition-all group"
-                            data-testid="enrollment-razorpay-option">
-                            <div className="flex items-center gap-3">
-                              <div className="w-8 h-8 bg-amber-100 rounded-lg flex items-center justify-center">
-                                <IndianRupee size={14} className="text-amber-700" />
-                              </div>
-                              <div className="text-left">
-                                <span className="text-sm font-medium text-gray-900 group-hover:text-amber-800">Razorpay — UPI, cards, netbanking</span>
-                                <p className="text-[10px] text-gray-600">Total includes GST and platform per your admin settings</p>
-                              </div>
-                            </div>
-                            {razorpayBusy ? <Loader2 size={16} className="animate-spin text-amber-600" /> : <ChevronRight size={16} className="text-gray-400 group-hover:text-amber-600" />}
-                          </button>
-                        </>
-                        )}
-                      </div>
-                    )}
-
-                    {/* Exly / manual — only when India options enabled in admin (global site). */}
-                    {!indiaRazorpayOnly && detectedCountry === 'IN' && paymentSettings.india_enabled && displayCheckoutTotal > 0 && (
-                      <div className="mb-4" data-testid="india-payment-options">
-                        <div className="relative my-3">
-                          <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-gray-200" /></div>
-                          <div className="relative flex justify-center"><span className="bg-white px-3 text-[10px] text-gray-400 uppercase">Or pay via India options</span></div>
-                        </div>
-
-                        <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-3" data-testid="india-pricing-note">
-                          <p className="text-[10px] text-amber-800 leading-relaxed">
-                            <strong>Please note:</strong> Indian payment methods (UPI, GPay, bank transfer) may result in the total price being 12-15% higher due to additional processing and platform charges.
-                          </p>
-                        </div>
-                        <button
-                          onClick={() => {
-                            const enrollQs = new URLSearchParams({
-                              tier: String(selectedTier ?? 0),
-                              resume: enrollmentId,
-                            });
-                            if (sourceDashboard) enrollQs.set('source', 'dashboard');
-                            window.history.replaceState(null, '', `/enroll/${type}/${id}?${enrollQs.toString()}`);
-                            const params = new URLSearchParams({
-                              program: item?.title || '',
-                              price: String(subtotal || 0),
-                              promo_discount: String(discount || 0),
-                              auto_discount: String(totalAutoDiscount || 0),
-                            });
-                            navigate(`/india-payment/${enrollmentId}?${params.toString()}`);
-                          }}
-                          className="flex items-center justify-between w-full border rounded-lg p-4 hover:border-purple-400 hover:bg-purple-50/50 transition-all group"
-                          data-testid="india-alt-payment-option">
-                          <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 bg-purple-100 rounded-lg flex items-center justify-center">
-                              <CreditCard size={14} className="text-purple-600" />
-                            </div>
-                            <div>
-                              <span className="text-sm font-medium text-gray-900 group-hover:text-purple-600">Exly / Bank Transfer</span>
-                              <p className="text-[10px] text-gray-500">GPay, Cards, NEFT supported</p>
-                            </div>
-                          </div>
-                          <ChevronRight size={16} className="text-gray-400 group-hover:text-purple-600" />
-                        </button>
-
-                        {paymentSettings.manual_form_enabled && (
-                        <button
-                          onClick={() => {
-                            const enrollQsManual = new URLSearchParams({
-                              tier: String(selectedTier ?? 0),
-                              resume: enrollmentId,
-                            });
-                            if (sourceDashboard) enrollQsManual.set('source', 'dashboard');
-                            window.history.replaceState(null, '', `/enroll/${type}/${id}?${enrollQsManual.toString()}`);
-                            navigate(`/manual-payment/${enrollmentId}`);
-                          }}
-                          className="flex items-center justify-between w-full border rounded-lg p-4 mt-2 hover:border-teal-400 hover:bg-teal-50/50 transition-all group"
-                          data-testid="manual-payment-option">
-                          <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 bg-teal-100 rounded-lg flex items-center justify-center">
-                              <FileText size={14} className="text-teal-600" />
-                            </div>
-                            <div>
-                              <span className="text-sm font-medium text-gray-900 group-hover:text-teal-600">Submit Manual Payment</span>
-                              <p className="text-[10px] text-teal-600 font-medium">Cash deposit, bank transfer — upload proof for approval</p>
-                            </div>
-                          </div>
-                          <ChevronRight size={16} className="text-gray-400 group-hover:text-teal-600" />
-                        </button>
-                        )}
+                        <p className="text-[10px] text-gray-600">
+                          Indian and international cards on the main website checkout. For UPI / India landing offers, use the dedicated{' '}
+                          <strong>/india</strong> program links.
+                        </p>
                       </div>
                     )}
 
@@ -1711,7 +1620,7 @@ function EnrollmentPage() {
                     </div>
 
                     <p className="text-[10px] text-gray-400 mt-3 text-center flex items-center justify-center gap-1">
-                      <Lock size={10} /> {indiaRazorpayOnly ? 'Secure payment via Razorpay' : razorpayEligible ? 'Secure payment via Stripe or Razorpay' : 'Secure payment via Stripe'}
+                      <Lock size={10} /> {indiaRazorpayOnly ? 'Secure payment via Razorpay' : 'Secure payment via Stripe'}
                     </p>
                       </>
                     )}

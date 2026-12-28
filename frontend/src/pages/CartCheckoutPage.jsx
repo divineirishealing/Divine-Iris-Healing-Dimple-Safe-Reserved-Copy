@@ -20,6 +20,7 @@ import { formatSessionCalendarDateLabel } from '../lib/sessionCalendarSlots';
 import { toIndiaSitePath } from '../lib/indiaHomeRoutes';
 import { useCartCheckoutCurrency, cartItemListPrice, cartItemOfferPrice } from '../hooks/useCartCheckoutCurrency';
 import { shouldUseIndiaRazorpayOnly, loadRazorpayScript } from '../lib/razorpayCheckout';
+import { setCheckoutSurface } from '../lib/checkoutSurfaceStorage';
 import { shouldShowStrikethroughListPrice } from '../lib/effectiveOfferPricing';
 
 const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
@@ -72,6 +73,10 @@ function CartCheckoutPage() {
     if (items.length === 0) navigate(cartPath);
     if (!enrollmentId) navigate(cartPath);
   }, [items, navigate, enrollmentId, cartPath]);
+
+  useEffect(() => {
+    if (!indiaOnly) setCheckoutSurface('website');
+  }, [indiaOnly]);
 
   // Validate promo on mount if provided (skipped when admin hides checkout promo)
   useEffect(() => {
@@ -527,74 +532,13 @@ function CartCheckoutPage() {
                       </div>
                     )}
 
-                    {/* Legacy India options (global site only) */}
-                    {!indiaOnly && (detectedCountry === 'IN') && paymentSettings.india_enabled && total > 0 && (
-                      <div className="mb-4" data-testid="cart-india-payment-options">
-                        <div className="border-2 border-[#D4AF37] rounded-lg p-4 mb-3 bg-[#D4AF37]/5">
-                          <div className="flex items-center gap-2 mb-2">
-                            <CreditCard size={16} className="text-[#D4AF37]" />
-                            <span className="text-sm font-semibold text-gray-900">Pay with Card (Stripe)</span>
-                            <span className="text-[9px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-medium">International</span>
-                          </div>
-                          <p className="text-[10px] text-gray-600 mb-2">Secure international payment. Your card must be <strong>enabled for international transactions</strong>.</p>
-                          <p className="text-[9px] text-gray-400 italic">Contact your bank to enable international payments if not already active.</p>
+                    {!indiaOnly && String(currency || '').toLowerCase() === 'inr' && total > 0 && (
+                      <div className="mb-4 border-2 border-[#D4AF37] rounded-lg p-4 bg-[#D4AF37]/5" data-testid="cart-www-inr-stripe-note">
+                        <div className="flex items-center gap-2 mb-2">
+                          <CreditCard size={16} className="text-[#D4AF37]" />
+                          <span className="text-sm font-semibold text-gray-900">Pay with Stripe (INR)</span>
                         </div>
-
-                        <div className="relative my-3">
-                          <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-gray-200" /></div>
-                          <div className="relative flex justify-center"><span className="bg-white px-3 text-[10px] text-gray-400 uppercase">Or pay via India options</span></div>
-                        </div>
-
-                        <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 mb-3" data-testid="cart-india-pricing-note">
-                          <p className="text-[10px] text-amber-800 leading-relaxed">
-                            <strong>Please note:</strong> Indian payment methods (UPI, GPay, bank transfer) may result in the total price being 12-15% higher due to additional processing and platform charges.
-                          </p>
-                        </div>
-                        <button
-                          onClick={() => {
-                            window.history.replaceState(null, '', `${checkoutSelf}?eid=${enrollmentId}&promo=${promoCode || ''}`);
-                            const params = new URLSearchParams({
-                              program: items.map(i => i.programTitle).join(', '),
-                              price: String(subtotal || 0),
-                              promo_discount: String(discount || 0),
-                              auto_discount: String(totalAutoDiscount || 0),
-                            });
-                            navigate(`/india-payment/${enrollmentId}?${params.toString()}`);
-                          }}
-                          className="flex items-center justify-between w-full border rounded-lg p-4 hover:border-purple-400 hover:bg-purple-50/50 transition-all group"
-                          data-testid="cart-india-alt-payment-option">
-                          <div className="flex items-center gap-3">
-                            <div className="w-8 h-8 bg-purple-100 rounded-lg flex items-center justify-center">
-                              <CreditCard size={14} className="text-purple-600" />
-                            </div>
-                            <div>
-                              <span className="text-sm font-medium text-gray-900 group-hover:text-purple-600">Exly / Bank Transfer</span>
-                              <p className="text-[10px] text-gray-500">GPay, Cards, NEFT supported</p>
-                            </div>
-                          </div>
-                          <ChevronRight size={16} className="text-gray-400 group-hover:text-purple-600" />
-                        </button>
-
-                        {paymentSettings.manual_form_enabled && (
-                          <button
-                            onClick={() => {
-                              window.history.replaceState(null, '', `${checkoutSelf}?eid=${enrollmentId}&promo=${promoCode || ''}`);
-                              navigate(`/manual-payment/${enrollmentId}`);
-                            }}
-                            className="flex items-center justify-between w-full border rounded-lg p-4 mt-2 hover:border-teal-400 hover:bg-teal-50/50 transition-all group"
-                            data-testid="cart-manual-payment-option">
-                            <div className="flex items-center gap-3">
-                              <div className="w-8 h-8 bg-teal-100 rounded-lg flex items-center justify-center">
-                                <FileText size={14} className="text-teal-600" />
-                              </div>
-                              <div>
-                                <span className="text-sm font-medium text-gray-900 group-hover:text-teal-600">Submit Manual Payment</span>
-                                <p className="text-[10px] text-teal-600 font-medium">Cash deposit, bank transfer — upload proof for approval</p>
-                              </div>
-                            </div>
-                            <ChevronRight size={16} className="text-gray-400 group-hover:text-teal-600" />
-                          </button>
-                        )}
+                        <p className="text-[10px] text-gray-600">Main website cart — card checkout in INR. Use /india cart links for Razorpay.</p>
                       </div>
                     )}
 

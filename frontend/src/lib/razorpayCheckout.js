@@ -1,9 +1,8 @@
-import { isIndiaCheckoutSurface } from './checkoutSurfaceStorage';
 import { isIndiaSite } from './indiaHomeRoutes';
 
-/** India marketing site and cart funnel — Razorpay only (no Stripe / Exly / manual). */
+/** Only /india/* mirrored site — Razorpay. www enroll/cart uses Stripe for INR. */
 export function shouldUseIndiaRazorpayOnly(pathname) {
-  return isIndiaSite(pathname) || isIndiaCheckoutSurface();
+  return isIndiaSite(pathname);
 }
 
 export function loadRazorpayScript() {

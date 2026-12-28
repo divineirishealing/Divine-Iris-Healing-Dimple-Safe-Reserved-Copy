@@ -1,14 +1,16 @@
 import { useMemo } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useCurrency } from '../context/CurrencyContext';
 import { resolveEffectiveOffer } from '../lib/effectiveOfferPricing';
-import { isIndiaCheckoutSurface } from '../lib/checkoutSurfaceStorage';
+import { isIndiaSite } from '../lib/indiaHomeRoutes';
 
 /**
- * Cart / checkout pricing — when user came from /india, use INR catalog prices (combo, group, loyalty).
+ * Cart / checkout pricing — INR catalog on /india/* only; www uses CurrencyContext (incl. INR detect).
  */
 export function useCartCheckoutCurrency() {
   const ctx = useCurrency();
-  const isIndia = isIndiaCheckoutSurface();
+  const { pathname } = useLocation();
+  const isIndia = isIndiaSite(pathname);
 
   return useMemo(() => {
     if (!isIndia) {
