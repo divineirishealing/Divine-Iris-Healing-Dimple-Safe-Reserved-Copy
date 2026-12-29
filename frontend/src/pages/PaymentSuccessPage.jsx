@@ -149,6 +149,22 @@ function PaymentSuccessPage() {
                 Return to programs
               </button>
             </div>
+          ) : !isPaymentConfirmed(paymentInfo) ? (
+            <div className="py-16 text-center max-w-lg mx-auto">
+              <h1 className="text-2xl text-gray-900 mb-3" style={{ fontFamily: 'Playfair Display, serif' }}>
+                Payment not completed
+              </h1>
+              <p className="text-gray-600 text-sm mb-6">
+                Workshop WhatsApp links are sent only after your payment status is confirmed as paid.
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate('/programs')}
+                className="bg-[#D4AF37] hover:bg-[#b8962e] text-white px-8 py-3 rounded-full text-sm tracking-wider transition-all"
+              >
+                Return to programs
+              </button>
+            </div>
           ) : (
             <div>
               {/* Success Header */}

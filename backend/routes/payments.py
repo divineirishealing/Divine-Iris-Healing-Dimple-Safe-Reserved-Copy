@@ -560,13 +560,20 @@ async def generate_participant_uids(session_id: str):
 async def send_enrollment_emails(session_id: str):
     """Send confirmation email to booker + notification emails to participants who opted in."""
     tx = await db.payment_transactions.find_one({"stripe_session_id": session_id}, {"_id": 0})
-    if not tx:
+    if not tx or not transaction_payment_confirmed(tx):
         return
     await _send_receipt_and_notifications(tx)
 
 
 async def send_enrollment_receipt(txn: dict, database=None):
     """Called from webhook — sends receipt using transaction data."""
+    if not transaction_payment_confirmed(txn):
+        logger.warning(
+            "Skipping enrollment receipt: payment not confirmed (session=%s status=%s)",
+            txn.get("stripe_session_id") or txn.get("id"),
+            txn.get("payment_status"),
+        )
+        return
     await _send_receipt_and_notifications(txn)
 
 
@@ -610,28 +617,14 @@ async def _send_receipt_and_notifications(tx):
     currency = tx.get("currency", "aed")
     symbol = CURRENCY_SYMBOLS.get(currency, currency.upper() + " ")
 
-    # Fetch program links
-    program_links = {}
     item_id = tx.get("item_id")
     item_type = tx.get("item_type")
-    if item_id and item_type == "program":
-        program = await db.programs.find_one({"id": item_id}, {"_id": 0})
-        if program:
-            if program.get("show_whatsapp_link") and program.get("whatsapp_group_link"):
-                program_links["whatsapp_group_link"] = program["whatsapp_group_link"]
-            if program.get("show_whatsapp_link_2") and program.get("whatsapp_group_link_2"):
-                program_links["whatsapp_group_link_2"] = program["whatsapp_group_link_2"]
-            if program.get("show_zoom_link") and program.get("zoom_link"):
-                program_links["zoom_link"] = program["zoom_link"]
-            if program.get("show_custom_link") and program.get("custom_link"):
-                program_links["custom_link"] = program["custom_link"]
-                program_links["custom_link_label"] = program.get("custom_link_label", "Link")
+    program_links, community_whatsapp = await fetch_program_access_links_for_tx(tx)
 
-    # Fetch social links and community WhatsApp (global)
+    # Fetch social links (global)
     settings = await db.site_settings.find_one({"id": "site_settings"}, {"_id": 0})
     settings = settings or {}
     social_links = {k: v for k, v in settings.items() if k.startswith("social_") or k.startswith("show_")}
-    community_whatsapp = settings.get("community_whatsapp_link", "")
 
     # 1. Send booker confirmation (from receipt email)
     program_description = ""
