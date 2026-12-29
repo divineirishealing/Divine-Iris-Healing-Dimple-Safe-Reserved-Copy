@@ -127,6 +127,42 @@ STRIPE_API_KEY = os.environ.get('STRIPE_API_KEY')
 logger = logging.getLogger(__name__)
 
 
+def transaction_payment_confirmed(tx: dict) -> bool:
+    """Workshop access (links, receipt email) only after payment is confirmed."""
+    return str(tx.get("payment_status") or "").lower() == "paid"
+
+
+def program_links_from_program_doc(program: dict | None) -> dict:
+    if not program:
+        return {}
+    program_links: dict = {}
+    if program.get("show_whatsapp_link") and program.get("whatsapp_group_link"):
+        program_links["whatsapp_group_link"] = program["whatsapp_group_link"]
+    if program.get("show_whatsapp_link_2") and program.get("whatsapp_group_link_2"):
+        program_links["whatsapp_group_link_2"] = program["whatsapp_group_link_2"]
+    if program.get("show_zoom_link") and program.get("zoom_link"):
+        program_links["zoom_link"] = program["zoom_link"]
+    if program.get("show_custom_link") and program.get("custom_link"):
+        program_links["custom_link"] = program["custom_link"]
+        program_links["custom_link_label"] = program.get("custom_link_label", "Link")
+    return program_links
+
+
+async def fetch_program_access_links_for_tx(tx: dict) -> tuple[dict, str]:
+    """Return WhatsApp / Zoom / community links only for paid (or intentional free) checkouts."""
+    if not transaction_payment_confirmed(tx):
+        return {}, ""
+    program_links: dict = {}
+    item_id = tx.get("item_id")
+    item_type = tx.get("item_type")
+    if item_id and item_type == "program":
+        program = await db.programs.find_one({"id": item_id}, {"_id": 0})
+        program_links = program_links_from_program_doc(program)
+    settings = await db.site_settings.find_one({"id": "site_settings"}, {"_id": 0})
+    community_whatsapp = settings.get("community_whatsapp_link", "") if settings else ""
+    return program_links, community_whatsapp
+
+
 async def backfill_transaction_portal_ids(session_id: str, tx: dict) -> None:
     """Attach portal_user_id / portal_client_id so paid enrollments appear in student order history."""
     enrollment_id = tx.get("enrollment_id")
@@ -539,6 +575,13 @@ async def _send_receipt_and_notifications(tx):
     enrollment_id = tx.get("enrollment_id")
     if not enrollment_id:
         return
+    if not transaction_payment_confirmed(tx):
+        logger.warning(
+            "Skipping enrollment emails: payment not confirmed (session=%s status=%s)",
+            tx.get("stripe_session_id") or tx.get("id"),
+            tx.get("payment_status"),
+        )
+        return
 
     enrollment = await db.enrollments.find_one({"id": enrollment_id}, {"_id": 0})
     if not enrollment:
@@ -901,25 +944,9 @@ async def check_payment_status(session_id: str, http_request: Request, backgroun
     if not tx:
         raise HTTPException(status_code=404, detail="Transaction not found")
 
-    # Fetch program links if available
-    program_links = {}
-    item_id = tx.get("item_id")
-    item_type = tx.get("item_type")
-    if item_id and item_type == "program":
-        program = await db.programs.find_one({"id": item_id}, {"_id": 0})
-        if program:
-            if program.get("show_whatsapp_link") and program.get("whatsapp_group_link"):
-                program_links["whatsapp_group_link"] = program["whatsapp_group_link"]
-            if program.get("show_whatsapp_link_2") and program.get("whatsapp_group_link_2"):
-                program_links["whatsapp_group_link_2"] = program["whatsapp_group_link_2"]
-            if program.get("show_zoom_link") and program.get("zoom_link"):
-                program_links["zoom_link"] = program["zoom_link"]
-            if program.get("show_custom_link") and program.get("custom_link"):
-                program_links["custom_link"] = program["custom_link"]
-                program_links["custom_link_label"] = program.get("custom_link_label", "Link")
-
     # Get enrollment details for richer response
     enrollment_id = tx.get("enrollment_id")
+    enrollment = None
     participants = []
     booker_name = ""
     booker_email = ""
@@ -929,10 +956,6 @@ async def check_payment_status(session_id: str, http_request: Request, backgroun
             participants = enrollment.get("participants", [])
             booker_name = enrollment.get("booker_name", "")
             booker_email = enrollment.get("booker_email", "")
-
-    # Fetch community whatsapp from settings
-    settings = await db.site_settings.find_one({"id": "site_settings"}, {"_id": 0})
-    community_whatsapp = settings.get("community_whatsapp_link", "") if settings else ""
 
     # If already marked as paid, return immediately (prevent double processing)
     if tx.get("payment_status") == "paid":
@@ -953,22 +976,7 @@ async def check_payment_status(session_id: str, http_request: Request, backgroun
         except Exception as ex:
             logger.warning("Home Coming EMI sync (status check, already paid): %s", ex)
         tx = await db.payment_transactions.find_one({"stripe_session_id": session_id}, {"_id": 0}) or tx
-        if tx.get("item_id") != item_id or not program_links:
-            item_id = tx.get("item_id") or item_id
-            item_type = tx.get("item_type") or item_type
-            if item_id and item_type == "program":
-                program = await db.programs.find_one({"id": item_id}, {"_id": 0})
-                if program:
-                    program_links = {}
-                    if program.get("show_whatsapp_link") and program.get("whatsapp_group_link"):
-                        program_links["whatsapp_group_link"] = program["whatsapp_group_link"]
-                    if program.get("show_whatsapp_link_2") and program.get("whatsapp_group_link_2"):
-                        program_links["whatsapp_group_link_2"] = program["whatsapp_group_link_2"]
-                    if program.get("show_zoom_link") and program.get("zoom_link"):
-                        program_links["zoom_link"] = program["zoom_link"]
-                    if program.get("show_custom_link") and program.get("custom_link"):
-                        program_links["custom_link"] = program["custom_link"]
-                        program_links["custom_link_label"] = program.get("custom_link_label", "Link")
+        program_links, community_whatsapp = await fetch_program_access_links_for_tx(tx)
         return {
             "status": "complete",
             "payment_status": "paid",
@@ -993,6 +1001,7 @@ async def check_payment_status(session_id: str, http_request: Request, backgroun
                 await run_enrollment_razorpay_success_hooks(session_id)
             except Exception as ex:
                 logger.warning("Razorpay status: enrollment hooks %s: %s", session_id, ex)
+        program_links, community_whatsapp = await fetch_program_access_links_for_tx(tx)
         return {
             "status": "complete" if pay_st == "paid" else "open",
             "payment_status": tx.get("payment_status", "pending"),
@@ -1109,6 +1118,7 @@ async def check_payment_status(session_id: str, http_request: Request, backgroun
             if enrollment:
                 participants = enrollment.get("participants", [])
 
+        program_links, community_whatsapp = await fetch_program_access_links_for_tx(paid_tx)
         return {
             "status": status.status,
             "payment_status": new_status,
@@ -1131,8 +1141,8 @@ async def check_payment_status(session_id: str, http_request: Request, backgroun
             "amount": tx.get("amount", 0),
             "currency": tx.get("currency", "usd"),
             "item_title": tx.get("item_title", ""),
-            "program_links": program_links,
-            "community_whatsapp": community_whatsapp,
+            "program_links": {},
+            "community_whatsapp": "",
             "participants": participants,
             "booker_name": booker_name,
             "booker_email": booker_email,

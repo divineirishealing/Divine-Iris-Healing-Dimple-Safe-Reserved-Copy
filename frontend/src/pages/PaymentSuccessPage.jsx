@@ -14,6 +14,13 @@ const API = `${BACKEND_URL}/api`;
 
 const CURRENCY_SYMBOLS = { aed: 'AED ', usd: '$', inr: '\u20B9', eur: '\u20AC', gbp: '\u00A3' };
 
+const PAYMENT_STATUS_POLL_ATTEMPTS = 24;
+const PAYMENT_STATUS_POLL_DELAY_MS = 2500;
+
+function isPaymentConfirmed(data) {
+  return String(data?.payment_status || '').toLowerCase() === 'paid';
+}
+
 function PaymentSuccessPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -35,7 +42,7 @@ function PaymentSuccessPage() {
     if (!razorpayPlink || (!isolatedIndiaAwrp && !isolatedIndiaProgram)) return;
 
     if (!razorpayPaymentId) {
-      setStatus('success');
+      setStatus('pending');
       return;
     }
 
@@ -58,10 +65,10 @@ function PaymentSuccessPage() {
         if (sid) {
           const response = await axios.get(`${API}/payments/status/${sid}`);
           setPaymentInfo(response.data);
-          setStatus('success');
+          setStatus(isPaymentConfirmed(response.data) ? 'success' : 'pending');
           return;
         }
-        setStatus('success');
+        setStatus('pending');
       } catch (err) {
         console.error('Payment link fulfill failed', err);
         setStatus('error');
@@ -72,13 +79,29 @@ function PaymentSuccessPage() {
   }, [sessionId, isolatedIndiaAwrp, isolatedIndiaProgram, razorpayPlink, razorpayPaymentId, programIdFromQuery]);
 
   const pollStatus = async () => {
+    let lastData = null;
     try {
-      const response = await axios.get(`${API}/payments/status/${sessionId}`);
-      setPaymentInfo(response.data);
-      setStatus('success');
+      for (let attempt = 0; attempt < PAYMENT_STATUS_POLL_ATTEMPTS; attempt += 1) {
+        const response = await axios.get(`${API}/payments/status/${sessionId}`);
+        lastData = response.data;
+        setPaymentInfo(lastData);
+        if (isPaymentConfirmed(lastData)) {
+          setStatus('success');
+          return;
+        }
+        if (attempt < PAYMENT_STATUS_POLL_ATTEMPTS - 1) {
+          await new Promise((resolve) => setTimeout(resolve, PAYMENT_STATUS_POLL_DELAY_MS));
+        }
+      }
+      setStatus('pending');
     } catch (err) {
       console.error('Payment status poll failed', err);
-      setStatus('error');
+      if (lastData) {
+        setPaymentInfo(lastData);
+        setStatus(isPaymentConfirmed(lastData) ? 'success' : 'error');
+      } else {
+        setStatus('error');
+      }
     }
   };
 
@@ -106,6 +129,26 @@ function PaymentSuccessPage() {
                 Refresh this page in a minute, or contact support with your payment reference.
               </p>
             </div>
+          ) : status === 'pending' ? (
+            <div className="py-16 text-center max-w-lg mx-auto">
+              <h1 className="text-2xl text-gray-900 mb-3" style={{ fontFamily: 'Playfair Display, serif' }}>
+                Payment not completed
+              </h1>
+              <p className="text-gray-600 text-sm mb-2">
+                We have not received a successful payment for this enrollment yet. Workshop WhatsApp and session links
+                are only shared after payment is confirmed.
+              </p>
+              {paymentInfo?.item_title && (
+                <p className="text-gray-500 text-xs mb-6">Program: {paymentInfo.item_title}</p>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate('/programs')}
+                className="bg-[#D4AF37] hover:bg-[#b8962e] text-white px-8 py-3 rounded-full text-sm tracking-wider transition-all"
+              >
+                Return to programs
+              </button>
+            </div>
           ) : (
             <div>
               {/* Success Header */}
@@ -119,8 +162,8 @@ function PaymentSuccessPage() {
                 <p className="text-gray-500 text-sm">Thank you for your enrollment{paymentInfo?.booker_name ? `, ${paymentInfo.booker_name}` : ''}!</p>
               </div>
 
-              {/* WhatsApp Group — First Action After Payment */}
-              {(links.whatsapp_group_link || communityLink) && (
+              {/* WhatsApp Group — only after confirmed payment */}
+              {isPaymentConfirmed(paymentInfo) && (links.whatsapp_group_link || communityLink) && (
                 <div className="bg-green-50 border-2 border-green-300 rounded-xl p-6 mb-6 text-center" data-testid="join-whatsapp-prompt">
                   <div className="w-14 h-14 bg-[#25D366] rounded-full flex items-center justify-center mx-auto mb-4">
                     <MessageCircle size={28} className="text-white" />
@@ -234,7 +277,7 @@ function PaymentSuccessPage() {
               </div>
 
               {/* Other Program Links (Zoom, Custom) */}
-              {(links.zoom_link || links.custom_link) && (
+              {isPaymentConfirmed(paymentInfo) && (links.zoom_link || links.custom_link) && (
                 <div className="bg-white rounded-xl border shadow-sm p-6 mb-6" data-testid="program-links-section">
                   <h3 className="text-sm font-semibold text-gray-900 mb-1">Session Links</h3>
                   <p className="text-xs text-gray-400 mb-4">Save these links for your upcoming sessions</p>
@@ -273,7 +316,9 @@ function PaymentSuccessPage() {
 
               {/* Confirmation note */}
               <div className="text-center">
-                <p className="text-gray-400 text-xs mb-6">A detailed confirmation email has been sent to your registered email address.</p>
+                {isPaymentConfirmed(paymentInfo) && (
+                  <p className="text-gray-400 text-xs mb-6">A detailed confirmation email has been sent to your registered email address.</p>
+                )}
                 {!isolatedIndiaAwrp && (
                   <button
                     onClick={() => navigate('/')}
