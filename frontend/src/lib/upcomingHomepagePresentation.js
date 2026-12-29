@@ -182,7 +182,8 @@ function isAnnualTierRow(t) {
 export function buildHomepageStyleDatetimeBadges(program, tierIndex, detectedCountry) {
   if (!program) return [];
   const tiers = program.duration_tiers || [];
-  const hasTiers = program.is_flagship && tiers.length > 0;
+  const hasTiers =
+    tiers.length > 0 && !!(program.is_flagship || program.is_upcoming);
   const activeTier = hasTiers && tierIndex != null && tiers[tierIndex] != null ? tiers[tierIndex] : null;
 
   const displayStartDate = activeTier?.start_date || program.start_date;

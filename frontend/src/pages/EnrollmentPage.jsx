@@ -26,7 +26,12 @@ import {
   normalizeCartItemTierIndex,
 } from '../lib/crossSellPricing';
 import { catalogPayAsYouWishEnabled, catalogPayAsYouWishMinimumInCurrency } from '../lib/payAsYouWish';
-import { getOfferCountdownDeadline, resolveProgramOffer, parsePricingDate } from '../lib/effectiveOfferPricing';
+import {
+  getOfferCountdownDeadline,
+  getProgramListPrice,
+  resolveProgramOffer,
+  parsePricingDate,
+} from '../lib/effectiveOfferPricing';
 import { resolveProgramDurationDisplay } from '../lib/programDurationDisplay';
 import {
   resolveEnrollTierIndex,
@@ -614,26 +619,11 @@ function EnrollmentPage() {
       .finally(() => setPromoLoading(false));
   }, [type, item, id, priceCurrency, promoFromUrl, toast, selectedTier, programCartLines, participants.length]);
 
-  const getLocalPrice = (item, tierIndex = null) => {
-    if (!item) return 0;
-    const tiers = item.duration_tiers || [];
-    const hasTiers = item.is_flagship && tiers.length > 0;
-    const tier = hasTiers && tierIndex !== null ? tiers[tierIndex] : null;
-    const key = `price_${priceCurrency}`;
-    if (tier) return tier[key] || 0;
-    return item[key] || 0;
-  };
-  const getLocalOfferPrice = (item, tierIndex = null) => {
-    if (!item) return 0;
-    if (item.duration_tiers || item.is_flagship) {
-      return resolveProgramOffer(item, tierIndex, priceCurrency).price;
-    }
-    return resolveProgramOffer(item, null, priceCurrency).price;
-  };
-
   const tiers = item?.duration_tiers || [];
   const hasTiers = programHasWebsiteVisibleTiers(item) && selectedTier !== null;
   const tierObj = hasTiers ? tiers[selectedTier] : null;
+  /** Catalog tier index for pricing (flagship + upcoming store list/offer on duration_tiers). */
+  const pricingTierIndex = checkoutTierIndex ?? selectedTier ?? null;
 
   // Tier-aware display values for the left card
   const displayStartDate = tierObj?.start_date || item?.start_date || '';
@@ -647,8 +637,10 @@ function EnrollmentPage() {
   const effectiveCurrency = showIndiaHubPricing ? 'inr' : currency;
   const effectiveSymbol = showIndiaHubPricing ? '₹' : symbol;
 
-  const unitPrice = item ? (showIndiaHubPricing ? getLocalPrice(item, hasTiers ? selectedTier : null) : toDisplay(getLocalPrice(item, hasTiers ? selectedTier : null))) : 0;
-  const offerUnitPrice = item ? (showIndiaHubPricing ? getLocalOfferPrice(item, hasTiers ? selectedTier : null) : toDisplay(getLocalOfferPrice(item, hasTiers ? selectedTier : null))) : 0;
+  const listUnitRaw = item ? getProgramListPrice(item, pricingTierIndex, priceCurrency) : 0;
+  const offerUnitRaw = item ? resolveProgramOffer(item, pricingTierIndex, priceCurrency).price : 0;
+  const unitPrice = item ? (showIndiaHubPricing ? listUnitRaw : toDisplay(listUnitRaw)) : 0;
+  const offerUnitPrice = item ? (showIndiaHubPricing ? offerUnitRaw : toDisplay(offerUnitRaw)) : 0;
   const effectiveUnitPrice = offerUnitPrice > 0 ? offerUnitPrice : unitPrice;
   const pCount = participants.length;
 

@@ -76,6 +76,14 @@ export function getEffectiveOfferPrice(program, tierIndex, currency) {
   return resolveProgramOffer(program, tierIndex, currency).price;
 }
 
+/** List price from tier row or program — mirrors backend ``_per_person_price_for_program`` list leg. */
+export function getProgramListPrice(program, tierIndex, currency) {
+  if (!program) return 0;
+  const source = pricingSourceForProgram(program, tierIndex);
+  const c = String(currency || 'aed').toLowerCase();
+  return Number(source[`price_${c}`] || 0);
+}
+
 /** Countdown deadline: early bird date while active, else program deadline/start. */
 export function getOfferCountdownDeadline(program, tierIndex = null) {
   const source = pricingSourceForProgram(program, tierIndex);
