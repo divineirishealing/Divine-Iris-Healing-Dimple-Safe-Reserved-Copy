@@ -38,6 +38,11 @@ import {
   programUsesCatalogDurationTiers,
 } from '../../lib/programTierVisibility';
 import {
+  buildDashboardQuoteRequestKey,
+  hydrateDashboardQuotesFromCache,
+  writeDashboardQuoteCache,
+} from '../../lib/sacredHomeSessionCache';
+import {
   buildAnnualDashboardCartParticipants,
   buildGuestBucketByIdFromSelection,
   buildFullPortalRosterCartParticipants,
@@ -504,7 +509,14 @@ function DashboardEnrollmentCountdown({ deadline, programTitle }) {
   );
 }
 
-export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bookerEmail = '' }) {
+const DASHBOARD_QUOTE_DEBOUNCE_MS = 280;
+
+export default function DashboardUpcomingFamilySection({
+  homeData,
+  onRefresh,
+  homeRefreshing = false,
+  bookerEmail = '',
+}) {
   const navigate = useNavigate();
   const { syncProgramLineItem, removeItem, items: cartItems, itemCount } = useCart();
   const { toast } = useToast();
@@ -1352,6 +1364,7 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
       return;
     }
     let cancelled = false;
+  let debounceTimer;
 
     const guestTierGroups = (p, idList, draft, uiTier, needsFamilyPaidTier) => {
       const m = new Map();
@@ -1368,7 +1381,32 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
       return m;
     };
 
-    Promise.all(
+    const runQuotePrefetch = () => {
+      if (cancelled) return;
+      const hydrateKeys = programs.map((p) => {
+        const ids = (selectedFamilyByProgram[p.id] || []).map(String);
+        const draft = seatDraftsByProgram[p.id];
+        const includedInPkg =
+          annualPortalAccess && programIncludedInAnnualPackage(p, annualIncludedIds, annualPortalAccess);
+        const bookerJoins = includedInPkg ? false : draft?.bookerJoinsProgram !== false;
+        const uiTier = getDashboardTier(p);
+        return {
+          programId: p.id,
+          requestKey: buildDashboardQuoteRequestKey(p.id, uiTier, ids, bookerJoins),
+        };
+      });
+      if (bookerEmail) {
+        const hydrated = hydrateDashboardQuotesFromCache(
+          bookerEmail,
+          portalQuoteCurrency,
+          hydrateKeys,
+        );
+        if (Object.keys(hydrated).length > 0) {
+          setAnnualQuotes((prev) => ({ ...prev, ...hydrated }));
+        }
+      }
+
+      Promise.all(
       programs.map((p) =>
         (async () => {
           const ids = (selectedFamilyByProgram[p.id] || []).map(String);
@@ -1377,6 +1415,7 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
             annualPortalAccess && programIncludedInAnnualPackage(p, annualIncludedIds, annualPortalAccess);
           const bookerJoins = includedInPkg ? false : draft?.bookerJoinsProgram !== false;
           const uiTier = getDashboardTier(p);
+          const requestKey = buildDashboardQuoteRequestKey(p.id, uiTier, ids, bookerJoins);
           const paidTierOptions = nonYearLongTierIndices(p);
           const needsFamilyPaidTier =
             includedInPkg &&
@@ -1396,6 +1435,7 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
                 return {
                   id: p.id,
                   data: { _awaitingFamilyPaidTier: true, program_id: p.id },
+                  requestKey,
                 };
               }
             }
@@ -1460,22 +1500,29 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
           }
 
           if (parts.some((x) => !x.data)) {
-            return { id: p.id, data: null };
+            return { id: p.id, data: null, requestKey };
           }
           const merged = mergeDashboardQuoteResponses(p, parts);
-          return { id: p.id, data: merged };
+          return { id: p.id, data: merged, requestKey };
         })()
       )
     ).then((rows) => {
       if (cancelled) return;
       const next = {};
-      rows.forEach(({ id, data }) => {
+      rows.forEach(({ id, data, requestKey }) => {
         next[id] = data;
+        if (bookerEmail && data && requestKey) {
+          writeDashboardQuoteCache(bookerEmail, portalQuoteCurrency, requestKey, data);
+        }
       });
-      setAnnualQuotes(next);
+      setAnnualQuotes((prev) => ({ ...prev, ...next }));
     });
+    };
+
+    debounceTimer = window.setTimeout(runQuotePrefetch, DASHBOARD_QUOTE_DEBOUNCE_MS);
     return () => {
       cancelled = true;
+      if (debounceTimer) window.clearTimeout(debounceTimer);
     };
   }, [
     sacredHomeDashboardQuotesEnabled,
@@ -1491,6 +1538,7 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
     seatDraftsByProgram,
     getDashboardTier,
     annualIncludedIds,
+    bookerEmail,
   ]);
 
   /** Clear guest paid-duration choice when no family/guests are selected for that program. */
@@ -2185,6 +2233,15 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
           >
             Upcoming programs
           </h2>
+          {homeRefreshing ? (
+            <p
+              className="mt-2 text-[10px] text-slate-600 inline-flex items-center justify-center gap-1.5"
+              data-testid="dashboard-home-refreshing"
+            >
+              <Loader2 className="h-3 w-3 animate-spin text-[#5D3FD3]" aria-hidden />
+              Updating programs…
+            </p>
+          ) : null}
           <div className="mt-3 flex w-full flex-wrap justify-center gap-2 sm:justify-end">
             <Button
               type="button"

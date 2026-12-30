@@ -78,7 +78,9 @@ const DashboardLayout = () => {
       return;
     }
     let cancelled = false;
-    setSacredHomeCheckDone(false);
+    /** Do not block the whole dashboard on /student/home — StudentDashboard loads home too; we only gate on maintenance. */
+    setSacredHomeCheckDone(true);
+    setSacredHomeMaintenanceMessage(null);
     (async () => {
       try {
         const res = await axios.get(`${STUDENT_API}/student/home`, {
@@ -89,7 +91,6 @@ const DashboardLayout = () => {
         if (!cancelled) {
           setSacredHomeMaintenanceMessage(null);
           setAnnualRenewalReminder(res.data?.annual_renewal_reminder || null);
-          setSacredHomeCheckDone(true);
         }
       } catch (e) {
         if (cancelled) return;
@@ -103,7 +104,6 @@ const DashboardLayout = () => {
           setSacredHomeMaintenanceMessage(null);
         }
         setAnnualRenewalReminder(null);
-        setSacredHomeCheckDone(true);
       }
     })();
     return () => {

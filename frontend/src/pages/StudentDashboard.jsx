@@ -20,6 +20,7 @@ import DashboardUpcomingFamilySection from '../components/dashboard/DashboardUpc
 import { Button } from '../components/ui/button';
 
 import { getApiUrl, getBackendUrl } from '../lib/config';
+import { readStudentHomeCache, writeStudentHomeCache } from '../lib/sacredHomeSessionCache';
 import { IRIS_JOURNEY_PARTS } from '../lib/irisJourney';
 
 function daysActiveSince(iso) {
@@ -307,33 +308,50 @@ const StudentDashboard = () => {
 
   const dv = useMemo(() => mergeDashboardVisibility(settings), [settings]);
 
-  const refreshHome = useCallback(() => {
-    setHomeFetchError(false);
-    setHomeErrorKind(null);
-    setHomeLoading(true);
-    axios
-      .get(`${getApiUrl()}/student/home`, { withCredentials: true })
-      .then((res) => setHomeData(res.data))
-      .catch((err) => {
-        setHomeData(null);
-        setHomeFetchError(true);
-        const status = err.response?.status;
-        const unauthorized = status === 401 || status === 403;
-        setHomeErrorKind(unauthorized ? 'auth' : 'network');
-        toast({
-          title: unauthorized ? 'Sign-in required' : 'Could not load dashboard',
-          description: unauthorized
-            ? 'Open a normal window and sign in, or log in again. Private browsing often blocks session cookies — your saved token will be used when present.'
-            : 'Upcoming programs and your schedule need a working connection. Try again in a moment.',
-          variant: 'destructive',
-        });
-      })
-      .finally(() => setHomeLoading(false));
-  }, [toast]);
+  const refreshHome = useCallback(
+    (options = {}) => {
+      const { background = false } = options;
+      const email = (user?.email || '').trim().toLowerCase();
+      setHomeFetchError(false);
+      setHomeErrorKind(null);
+      if (!background) setHomeLoading(true);
+      return axios
+        .get(`${getApiUrl()}/student/home`, { withCredentials: true, headers: getAuthHeaders() })
+        .then((res) => {
+          setHomeData(res.data);
+          if (email) writeStudentHomeCache(email, res.data);
+        })
+        .catch((err) => {
+          if (!background) setHomeData(null);
+          setHomeFetchError(true);
+          const status = err.response?.status;
+          const unauthorized = status === 401 || status === 403;
+          setHomeErrorKind(unauthorized ? 'auth' : 'network');
+          toast({
+            title: unauthorized ? 'Sign-in required' : 'Could not load dashboard',
+            description: unauthorized
+              ? 'Open a normal window and sign in, or log in again. Private browsing often blocks session cookies — your saved token will be used when present.'
+              : 'Upcoming programs and your schedule need a working connection. Try again in a moment.',
+            variant: 'destructive',
+          });
+        })
+        .finally(() => setHomeLoading(false));
+    },
+    [toast, user?.email],
+  );
 
   useEffect(() => {
-    refreshHome();
-  }, [refreshHome]);
+    const email = (user?.email || '').trim().toLowerCase();
+    if (!email) return;
+    const cached = readStudentHomeCache(email);
+    if (cached) {
+      setHomeData(cached);
+      setHomeLoading(false);
+      refreshHome({ background: true });
+    } else {
+      refreshHome({ background: false });
+    }
+  }, [user?.email, refreshHome]);
 
   useEffect(() => {
     const id = location.hash?.replace(/^#/, '').trim();
@@ -696,7 +714,7 @@ const StudentDashboard = () => {
 
         {dv.upcoming_family ? (
           <>
-            {homeLoading && (
+            {homeLoading && !homeData && (
               <section
                 className="w-full max-w-[68rem] mx-auto pl-4 pr-6 sm:pr-8 md:pr-10 lg:pr-12 mb-4 md:mb-6"
                 aria-busy="true"
@@ -708,10 +726,11 @@ const StudentDashboard = () => {
                 </div>
               </section>
             )}
-            {!homeLoading && !homeFetchError && homeData && (
+            {!homeFetchError && homeData && (
               <DashboardUpcomingFamilySection
                 homeData={homeData}
-                onRefresh={refreshHome}
+                onRefresh={() => refreshHome({ background: false })}
+                homeRefreshing={homeLoading && !!homeData}
                 bookerEmail={(user?.email || '').trim()}
               />
             )}
