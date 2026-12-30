@@ -44,7 +44,8 @@ import {
 } from '../lib/dashboardCartPrefill';
 import { programIncludedInAnnualPackage } from '../components/dashboard/dashboardUpcomingHelpers';
 import { catalogPayAsYouWishMinimumInr } from '../lib/payAsYouWish';
-import { resolveEffectiveOffer } from '../lib/effectiveOfferPricing';
+import { resolveEffectiveOffer, resolveProgramOffer } from '../lib/effectiveOfferPricing';
+import { programUsesCatalogDurationTiersFromCartItem } from '../lib/programTierVisibility';
 import { mapCartItemForApi, primarySessionBookingFromCart } from '../lib/sessionBookingPayload';
 import { formatDateDdMonYyyy } from '../lib/utils';
 
@@ -811,19 +812,27 @@ export default function DashboardCombinedCheckoutPage() {
 
   const getItemPrice = (item) => {
     const tiers = item.durationTiers || [];
-    const hasTiers = item.isFlagship && tiers.length > 0;
-    const tier = hasTiers ? tiers[item.tierIndex] : null;
+    const usesTiers = programUsesCatalogDurationTiersFromCartItem(item) && tiers.length > 0;
+    const ti = normalizeCartProgramTier(item, item.tierIndex);
+    const tier = usesTiers ? tiers[ti] : null;
     const key = `price_${currency}`;
     const base = tier ? tier[key] || 0 : item[key] || 0;
     return toDisplay(base);
   };
 
   const getItemOfferPrice = (item) => {
-    const tiers = item.durationTiers || [];
-    const hasTiers = item.isFlagship && tiers.length > 0;
-    const tier = hasTiers ? tiers[item.tierIndex] : null;
-    const source = tier || item;
-    return toDisplay(resolveEffectiveOffer(source, currency).price);
+    const usesTiers = programUsesCatalogDurationTiersFromCartItem(item);
+    const ti = normalizeCartProgramTier(item, item.tierIndex);
+    const programShape = {
+      is_flagship: item.isFlagship,
+      is_upcoming: item.isUpcoming,
+      duration_tiers: item.durationTiers,
+      ...item,
+    };
+    const offer = usesTiers
+      ? resolveProgramOffer(programShape, ti, currency).price
+      : resolveEffectiveOffer(item, currency).price;
+    return toDisplay(offer);
   };
 
   /** When the portal quote is unavailable, match public site: tier offer if set, else list. Quotes include dashboard overlays only for Annual access. */
@@ -835,7 +844,7 @@ export default function DashboardCombinedCheckoutPage() {
 
   /** Flagship cart line: human-readable tier for roster (distinguishes multiple lines for same program). */
   const cartItemTierLabel = (item) => {
-    if (!item?.isFlagship) return '';
+    if (!programUsesCatalogDurationTiersFromCartItem(item)) return '';
     const tiers = item.durationTiers || [];
     if (!tiers.length) return '';
     const fromItem = String(item.tierLabel || '').trim();
@@ -877,7 +886,7 @@ export default function DashboardCombinedCheckoutPage() {
           ...(familyIdsCsv ? { family_ids: familyIdsCsv } : { family_count: 0 }),
           booker_joins: bookerJoins,
         };
-        if (i.isFlagship && (i.durationTiers || []).length > 0) {
+        if (programUsesCatalogDurationTiersFromCartItem(i)) {
           quoteParams.tier_index = normalizeCartProgramTier(i, i.tierIndex);
         }
         const mapKey = annualPortalQuoteMapKey(i);
@@ -1135,12 +1144,7 @@ export default function DashboardCombinedCheckoutPage() {
           program_ids: programCartLines.map((i) => i.programId),
           cart_items: programCartLines.map((i) => ({
             program_id: i.programId,
-            tier_index:
-              i.tierIndex != null && i.tierIndex !== ''
-                ? i.tierIndex
-                : i.isFlagship && (i.durationTiers || []).length
-                  ? 0
-                  : 0,
+            tier_index: normalizeCartItemTierIndex(i),
           })),
         });
         setAutoDiscounts(res.data);

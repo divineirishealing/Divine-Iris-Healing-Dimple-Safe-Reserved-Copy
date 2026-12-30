@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { programUsesCatalogDurationTiers } from '../lib/programTierVisibility';
 
 const CartContext = createContext(null);
 export const useCart = () => useContext(CartContext);
@@ -6,13 +7,20 @@ export const useCart = () => useContext(CartContext);
 const STORAGE_KEY = 'divine_iris_cart';
 
 /**
- * Canonical tier index for cart matching. Flagship: default 0 when missing/invalid; non-flagship: always 0.
- * Prevents duplicate lines for the same program (e.g. tierIndex undefined vs 0 from different sync paths).
+ * Canonical tier index for cart matching (flagship + upcoming catalog tiers).
+ * Default 0 when missing/invalid; non-tiered programs always 0.
  */
 export function normalizeCartProgramTier(program, tierIndex) {
   const tiers = program.duration_tiers || program.durationTiers || [];
-  const isFlagship = !!(program.is_flagship ?? program.isFlagship);
-  if (isFlagship && tiers.length > 0) {
+  let usesCatalog = programUsesCatalogDurationTiers(program);
+  // Legacy cart rows: upcoming before isUpcoming was persisted — honor explicit tier index.
+  if (!usesCatalog && tiers.length > 0) {
+    const n = tierIndex != null && tierIndex !== '' ? Number(tierIndex) : NaN;
+    if (Number.isFinite(n) && n > 0 && n < tiers.length) {
+      usesCatalog = true;
+    }
+  }
+  if (usesCatalog && tiers.length > 0) {
     if (tierIndex == null || tierIndex === '' || Number.isNaN(Number(tierIndex))) return 0;
     const n = Number(tierIndex);
     if (!Number.isFinite(n) || n < 0 || n >= tiers.length) return 0;
@@ -128,6 +136,7 @@ export const CartProvider = ({ children }) => {
       tierIndex: normalizedTier,
       tierLabel: tier?.label || 'Standard',
       isFlagship: program.is_flagship ?? program.isFlagship,
+      isUpcoming: program.is_upcoming ?? program.isUpcoming,
       durationTiers: tiers,
       offer_price_aed: program.offer_price_aed || 0,
       offer_price_inr: program.offer_price_inr || 0,
@@ -188,6 +197,7 @@ export const CartProvider = ({ children }) => {
       tierIndex: normalizedTier,
       tierLabel: tier?.label || 'Standard',
       isFlagship: program.is_flagship ?? program.isFlagship,
+      isUpcoming: program.is_upcoming ?? program.isUpcoming,
       durationTiers: tiers,
       offer_price_aed: program.offer_price_aed || 0,
       offer_price_inr: program.offer_price_inr || 0,

@@ -6,7 +6,9 @@ import {
   countWebsiteVisibleTiers,
   programHasWebsiteVisibleTiers,
   resolveCardPricingTierIndex,
+  programUsesCatalogDurationTiersFromCartItem,
 } from '../programTierVisibility';
+import { normalizeCartProgramTier } from '../../context/CartContext';
 
 const awrp = {
   is_flagship: true,
@@ -59,5 +61,23 @@ describe('programTierVisibility', () => {
     };
     expect(programHasWebsiteVisibleTiers(upcoming)).toBe(true);
     expect(resolveCardPricingTierIndex(upcoming, 0, true)).toBe(0);
+  });
+
+  it('keeps 3-month tier index for upcoming Divine Cart lines', () => {
+    const upcoming = {
+      is_upcoming: true,
+      duration_tiers: [
+        { label: '1 Month', price_inr: 6000 },
+        { label: '3 Months', price_inr: 15000 },
+      ],
+    };
+    expect(normalizeCartProgramTier(upcoming, 1)).toBe(1);
+    expect(
+      programUsesCatalogDurationTiersFromCartItem({
+        isUpcoming: true,
+        isFlagship: false,
+        durationTiers: upcoming.duration_tiers,
+      }),
+    ).toBe(true);
   });
 });

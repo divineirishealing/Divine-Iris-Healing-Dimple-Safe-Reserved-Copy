@@ -1,3 +1,5 @@
+import { programUsesCatalogDurationTiersFromCartItem } from './programTierVisibility';
+
 /**
  * Tier index sent with checkout/cart API payloads must match cross-sell matching on the server
  * (Mongo rules use string tiers like "0"). Undefined tier must not become "" in cart_tier_set.
@@ -8,7 +10,7 @@ export function normalizeCartItemTierIndex(item) {
     return null;
   }
   if (item?.tierIndex != null && item.tierIndex !== '') return item.tierIndex;
-  if (item?.isFlagship && (item?.durationTiers || []).length) return 0;
+  if (programUsesCatalogDurationTiersFromCartItem(item)) return 0;
   return 0;
 }
 

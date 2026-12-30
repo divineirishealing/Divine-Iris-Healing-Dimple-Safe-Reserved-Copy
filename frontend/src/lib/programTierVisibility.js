@@ -51,8 +51,20 @@ export function programHasWebsiteVisibleTiers(program) {
 
 /** Pricing Hub / portal: list & offer prices on duration_tiers (flagship + upcoming). */
 export function programUsesCatalogDurationTiers(program) {
-  const tiers = program?.duration_tiers || [];
-  return tiers.length > 0 && !!(program?.is_flagship || program?.is_upcoming);
+  const tiers = program?.duration_tiers || program?.durationTiers || [];
+  const isFlagship = !!(program?.is_flagship || program?.isFlagship);
+  const isUpcoming = !!(program?.is_upcoming || program?.isUpcoming);
+  return tiers.length > 0 && (isFlagship || isUpcoming);
+}
+
+/** Divine Cart line shape (camelCase) → catalog tier flags for pricing. */
+export function programUsesCatalogDurationTiersFromCartItem(item) {
+  if (!item) return false;
+  return programUsesCatalogDurationTiers({
+    is_flagship: item.isFlagship,
+    is_upcoming: item.isUpcoming,
+    duration_tiers: item.durationTiers,
+  });
 }
 
 /**
