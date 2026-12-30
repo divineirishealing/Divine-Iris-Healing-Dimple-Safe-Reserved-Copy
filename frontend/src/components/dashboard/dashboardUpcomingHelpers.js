@@ -1,4 +1,9 @@
-import { programUsesCatalogDurationTiers } from '../../lib/programTierVisibility';
+import {
+  firstWebsiteVisibleTierIndex,
+  isTierVisibleOnWebsite,
+  normalizeWebsiteVisibleTierIndex,
+  programUsesCatalogDurationTiers,
+} from '../../lib/programTierVisibility';
 
 /**
  * Normalize program ids for annual-package checklist matching (matches backend
@@ -24,12 +29,13 @@ export function pickTierIndexForDashboard(program, preferAnnualTier) {
   if (!programUsesCatalogDurationTiers(program)) return null;
   if (preferAnnualTier) {
     const idx = tiers.findIndex((t) => {
+      if (!isTierVisibleOnWebsite(t)) return false;
       const l = (t.label || '').toLowerCase();
       return l.includes('annual') || l.includes('year') || t.duration_unit === 'year';
     });
     if (idx >= 0) return idx;
   }
-  return 0;
+  return firstWebsiteVisibleTierIndex(program);
 }
 
 /** True when this duration tier is year-long (Annual) — family add-ons need a separate paid tier for quoting. */
@@ -50,6 +56,7 @@ export function nonYearLongTierIndices(program) {
   if (!programUsesCatalogDurationTiers(program) || !tiers.length) return [];
   const out = [];
   for (let i = 0; i < tiers.length; i += 1) {
+    if (!isTierVisibleOnWebsite(tiers[i])) continue;
     if (!programTierIsYearLong(program, i)) out.push(i);
   }
   return out;
@@ -122,14 +129,16 @@ export function resolveEffectiveGuestTierForQuote(program, guestId, opts) {
   const id = String(guestId ?? '');
   const { memberTierById, familyPaidTierIndex, uiTier, needsFamilyPaidTier } = opts || {};
   const fromMap = memberTierById && id ? memberTierById[id] : undefined;
+  let resolved;
   if (typeof fromMap === 'number' && fromMap >= 0 && (max === 0 || fromMap < max)) {
-    return fromMap;
+    resolved = fromMap;
+  } else if (needsFamilyPaidTier && typeof familyPaidTierIndex === 'number' && familyPaidTierIndex >= 0) {
+    resolved = max === 0 || familyPaidTierIndex < max ? familyPaidTierIndex : 0;
+  } else {
+    const u = typeof uiTier === 'number' && uiTier >= 0 ? uiTier : 0;
+    resolved = max === 0 || u < max ? u : 0;
   }
-  if (needsFamilyPaidTier && typeof familyPaidTierIndex === 'number' && familyPaidTierIndex >= 0) {
-    if (max === 0 || familyPaidTierIndex < max) return familyPaidTierIndex;
-  }
-  const u = typeof uiTier === 'number' && uiTier >= 0 ? uiTier : 0;
-  return max === 0 || u < max ? u : 0;
+  return normalizeWebsiteVisibleTierIndex(program, resolved);
 }
 
 /** Seed tier when a guest is newly checked: non–year-long preferred when booker UI is year-long + package. */
@@ -142,7 +151,7 @@ export function defaultTierForNewGuestSelection(program, uiTier, familyPaidTierI
   const tiers = program?.duration_tiers || [];
   if (!programUsesCatalogDurationTiers(program) || !tiers.length) return 0;
   const u = typeof uiTier === 'number' && uiTier >= 0 && uiTier < tiers.length ? uiTier : 0;
-  return u;
+  return normalizeWebsiteVisibleTierIndex(program, u);
 }
 
 const MERGE_SUM_NUMERIC_KEYS = [

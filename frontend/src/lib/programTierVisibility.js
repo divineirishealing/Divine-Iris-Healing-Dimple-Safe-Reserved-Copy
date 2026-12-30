@@ -1,6 +1,6 @@
 /**
- * Per-tier visibility on the public website (homepage, program page, enroll).
- * Catalog tier indices are unchanged — hidden tiers stay in DB for admin, payment links, dashboard.
+ * Per-tier visibility on the public website (homepage, program page, enroll, Sacred Home dashboard).
+ * Catalog tier indices are unchanged — hidden tiers stay in DB for admin and payment-link URLs (?tier=).
  */
 
 export function isTierVisibleOnWebsite(tier) {
@@ -27,6 +27,14 @@ export function isValidWebsiteTierSelection(program, catalogIndex) {
   const tiers = program?.duration_tiers || [];
   if (catalogIndex == null || catalogIndex < 0 || catalogIndex >= tiers.length) return false;
   return isTierVisibleOnWebsite(tiers[catalogIndex]);
+}
+
+/** Dashboard / enroll UI: map stale or hidden catalog indices to a website-visible tier. */
+export function normalizeWebsiteVisibleTierIndex(program, catalogIndex) {
+  const tiers = program?.duration_tiers || [];
+  if (!tiers.length) return 0;
+  if (isValidWebsiteTierSelection(program, catalogIndex)) return catalogIndex;
+  return firstWebsiteVisibleTierIndex(program);
 }
 
 /** Enroll / program page: default to first visible tier; ?tier=N still works for payment links. */

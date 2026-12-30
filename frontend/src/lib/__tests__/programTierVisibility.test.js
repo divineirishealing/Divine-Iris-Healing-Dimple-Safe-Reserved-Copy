@@ -2,6 +2,7 @@ import {
   websiteVisibleTierEntries,
   firstWebsiteVisibleTierIndex,
   isValidWebsiteTierSelection,
+  normalizeWebsiteVisibleTierIndex,
   resolveEnrollTierIndex,
   countWebsiteVisibleTiers,
   programHasWebsiteVisibleTiers,
@@ -39,6 +40,11 @@ describe('programTierVisibility', () => {
   it('rejects invalid website selection', () => {
     expect(isValidWebsiteTierSelection(awrp, 2)).toBe(false);
     expect(isValidWebsiteTierSelection(awrp, 1)).toBe(true);
+  });
+
+  it('normalizes hidden catalog indices to first visible tier', () => {
+    expect(normalizeWebsiteVisibleTierIndex(awrp, 2)).toBe(0);
+    expect(normalizeWebsiteVisibleTierIndex(awrp, 1)).toBe(1);
   });
 
   it('falls back to catalog tier 0 for card pricing when all tiers hidden on website', () => {

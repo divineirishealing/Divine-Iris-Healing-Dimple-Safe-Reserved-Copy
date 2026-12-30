@@ -32,7 +32,10 @@ import {
   resolveEffectiveGuestTierForQuote,
   defaultTierForNewGuestSelection,
 } from './dashboardUpcomingHelpers';
-import { programUsesCatalogDurationTiers } from '../../lib/programTierVisibility';
+import {
+  normalizeWebsiteVisibleTierIndex,
+  programUsesCatalogDurationTiers,
+} from '../../lib/programTierVisibility';
 import {
   buildAnnualDashboardCartParticipants,
   buildGuestBucketByIdFromSelection,
@@ -1015,7 +1018,8 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
         if (typeof v !== 'number' || !Number.isFinite(v) || v < 0) continue;
         const tiers = prog.duration_tiers || [];
         if (!programUsesCatalogDurationTiers(prog) || tiers.length === 0) continue;
-        dt[pid] = Math.max(0, Math.min(tiers.length - 1, Math.floor(v)));
+        const clamped = Math.max(0, Math.min(tiers.length - 1, Math.floor(v)));
+        dt[pid] = normalizeWebsiteVisibleTierIndex(prog, clamped);
       }
       if (Object.keys(dt).length > 0) {
         setDashboardTierByProgram((prev) => ({ ...prev, ...dt }));
@@ -1088,7 +1092,7 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
           const tiers = prog.duration_tiers || [];
           if (!programUsesCatalogDurationTiers(prog) || tiers.length === 0) continue;
           const clamped = Math.max(0, Math.min(tiers.length - 1, Math.floor(raw)));
-          next[pid] = clamped;
+          next[pid] = normalizeWebsiteVisibleTierIndex(prog, clamped);
         }
         return next;
       });
@@ -1312,9 +1316,11 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
       const tiers = p.duration_tiers || [];
       if (!programUsesCatalogDurationTiers(p) || tiers.length === 0) return 0;
       const saved = dashboardTierByProgram[p.id];
-      if (typeof saved === 'number' && saved >= 0 && saved < tiers.length) return saved;
-      // Prefer annual tier when effective annual portal access (CRM or subscription-shaped package)
-      return pickTierIndexForDashboard(p, !!annualPortalAccess) ?? 0;
+      const raw =
+        typeof saved === 'number' && saved >= 0 && saved < tiers.length
+          ? saved
+          : pickTierIndexForDashboard(p, !!annualPortalAccess) ?? 0;
+      return normalizeWebsiteVisibleTierIndex(p, raw);
     },
     [dashboardTierByProgram, annualPortalAccess]
   );

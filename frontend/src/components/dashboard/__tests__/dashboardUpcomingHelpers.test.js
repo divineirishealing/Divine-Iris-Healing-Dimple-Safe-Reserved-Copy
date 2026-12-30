@@ -3,6 +3,8 @@ import {
   mergeDashboardQuoteResponses,
   defaultTierForNewGuestSelection,
   programTierIsYearLong,
+  nonYearLongTierIndices,
+  pickTierIndexForDashboard,
 } from '../dashboardUpcomingHelpers';
 
 const flagship3 = {
@@ -65,6 +67,26 @@ describe('resolveEffectiveGuestTierForQuote — tier resolution permutations', (
         needsFamilyPaidTier: false,
       }),
     ).toBe(0);
+  });
+});
+
+const amrpTiersHidden2Mo = {
+  id: 'amrp',
+  is_upcoming: true,
+  duration_tiers: [
+    { label: '1 Month', visible_on_website: true },
+    { label: '2 Months', visible_on_website: false },
+    { label: '3 Months', visible_on_website: true },
+  ],
+};
+
+describe('dashboard tier pickers respect visible_on_website', () => {
+  it('nonYearLongTierIndices skips hidden tiers', () => {
+    expect(nonYearLongTierIndices(amrpTiersHidden2Mo)).toEqual([0, 2]);
+  });
+
+  it('pickTierIndexForDashboard defaults to first visible tier', () => {
+    expect(pickTierIndexForDashboard(amrpTiersHidden2Mo, false)).toBe(0);
   });
 });
 

@@ -22,6 +22,7 @@ import {
   resolveEffectiveGuestTierForQuote,
   promoDiscountAmount,
 } from './dashboardUpcomingHelpers';
+import { normalizeWebsiteVisibleTierIndex, websiteVisibleTierEntries } from '../../lib/programTierVisibility';
 import {
   getOfferCountdownDeadline,
   resolveProgramOffer,
@@ -370,11 +371,11 @@ function AnnualQuoteBreakdown({
 }
 
 /** Per-guest duration when multiple flagship tiers exist (mixed 1M / 3M, etc.). */
-function MemberDurationChips({ tiers, valueTier, onPick, disabled }) {
-  if (!tiers || tiers.length <= 1) return null;
+function MemberDurationChips({ tierEntries, valueTier, onPick, disabled }) {
+  if (!tierEntries || tierEntries.length <= 1) return null;
   return (
     <div className="mt-1.5 flex flex-wrap gap-1 pl-6" onClick={(e) => e.stopPropagation()}>
-      {tiers.map((t, i) => (
+      {tierEntries.map(({ tier: t, catalogIndex: i }) => (
         <button
           key={i}
           type="button"
@@ -451,12 +452,15 @@ export default function DashboardUpcomingProgramRowItem({
   const tiers = p.duration_tiers || [];
   const hasTiers =
     (p.is_flagship || p.is_upcoming) && tiers.length > 0;
+  const websiteVisibleTiers = useMemo(() => websiteVisibleTierEntries(p), [p]);
   const familyPaidTierOptions = useMemo(() => nonYearLongTierIndices(p), [p]);
 
-  const tierIdxForDisplay =
+  const tierIdxForDisplay = normalizeWebsiteVisibleTierIndex(
+    p,
     typeof dashboardTierIndex === 'number'
       ? dashboardTierIndex
-      : pickTierIndexForDashboard(p, annualDashboardAccess) ?? 0;
+      : pickTierIndexForDashboard(p, annualDashboardAccess) ?? 0,
+  );
   const tier = hasTiers ? tiers[tierIdxForDisplay] : null;
   const tierIsYearLong =
     tier &&
@@ -543,7 +547,7 @@ export default function DashboardUpcomingProgramRowItem({
    * Annual Program clients (included package) keep normal “included in annual package” copy and cart.
    */
   const showContact = tierIsYearLong && price === 0 && !includedPkg;
-  const showSacredHomeTierPicker = hasTiers && enrollStatus === 'open' && tiers.length > 1;
+  const showSacredHomeTierPicker = hasTiers && enrollStatus === 'open' && websiteVisibleTiers.length > 1;
 
   const annualFamilyClubIdentity = useMemo(
     () => buildAnnualFamilyClubIdentity(annualHouseholdPeers),
@@ -1085,7 +1089,11 @@ export default function DashboardUpcomingProgramRowItem({
   };
 
   const tierGridClass =
-    tiers.length <= 1 ? 'grid-cols-1' : tiers.length === 2 ? 'grid-cols-2' : 'grid-cols-3';
+    websiteVisibleTiers.length <= 1
+      ? 'grid-cols-1'
+      : websiteVisibleTiers.length === 2
+        ? 'grid-cols-2'
+        : 'grid-cols-3';
 
   const effectiveTierForMember = (mid) =>
     resolveEffectiveGuestTierForQuote(p, mid, {
@@ -1096,7 +1104,7 @@ export default function DashboardUpcomingProgramRowItem({
     });
 
   const showMemberTierPickers =
-    portalQuotePipeline && enrollStatus === 'open' && hasTiers && tiers.length > 1;
+    portalQuotePipeline && enrollStatus === 'open' && hasTiers && websiteVisibleTiers.length > 1;
 
   const outerShellClass = `w-full mr-auto transition-all duration-300 ${enrollStatus === 'closed' ? 'opacity-60' : ''}`;
 
@@ -1278,7 +1286,7 @@ export default function DashboardUpcomingProgramRowItem({
                 <div data-testid={`dashboard-tier-selector-annual-${p.id}`} className="mb-3">
                   <p className="text-[9px] font-bold tracking-wide text-slate-500 mb-1.5">Duration / tier</p>
                   <div className={`grid ${tierGridClass} gap-1`}>
-                    {tiers.map((t, i) => (
+                    {websiteVisibleTiers.map(({ tier: t, catalogIndex: i }) => (
                       <button
                         key={i}
                         type="button"
@@ -1894,7 +1902,7 @@ export default function DashboardUpcomingProgramRowItem({
                           </div>
                           {showMemberTierPickers && peerChecked && m.id && !peerFrozen ? (
                             <MemberDurationChips
-                              tiers={tiers}
+                              tierEntries={websiteVisibleTiers}
                               valueTier={effectiveTierForMember(String(m.id))}
                               disabled={!m.id}
                               onPick={(i) => onMemberTierChange?.(String(m.id), i)}
@@ -1963,7 +1971,7 @@ export default function DashboardUpcomingProgramRowItem({
                                 </label>
                                 {showMemberTierPickers && checkedImm && m.id ? (
                                   <MemberDurationChips
-                                    tiers={tiers}
+                                    tierEntries={websiteVisibleTiers}
                                     valueTier={effectiveTierForMember(String(m.id))}
                                     disabled={!m.id}
                                     onPick={(i) => onMemberTierChange?.(String(m.id), i)}
@@ -2008,7 +2016,7 @@ export default function DashboardUpcomingProgramRowItem({
                           </label>
                           {showMemberTierPickers && checkedExt && m.id ? (
                             <MemberDurationChips
-                              tiers={tiers}
+                              tierEntries={websiteVisibleTiers}
                               valueTier={effectiveTierForMember(String(m.id))}
                               disabled={!m.id}
                               onPick={(i) => onMemberTierChange?.(String(m.id), i)}
