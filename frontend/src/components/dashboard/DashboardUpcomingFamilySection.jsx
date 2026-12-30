@@ -719,8 +719,8 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
     homeData?.annual_portal_access != null
       ? !!homeData.annual_portal_access
       : !!(homeData?.annual_member_dashboard || homeData?.subscription_annual_package_signals);
-  /** AWRP / existing-batch cohort: portal quotes apply without Home Coming annual (matches backend). */
-  const cohortPortalPricing = !!homeData?.awrp_batch?.id;
+  /** AWRP / existing-batch cohort only when not on Annual+Dashboard portal (matches backend quote merge). */
+  const cohortPortalPricing = !!homeData?.awrp_batch?.id && !annualPortalAccess;
   /**
    * Prefetch GET /dashboard-quote whenever the session is linked to Client Garden.
    * Backend applies annual / family / extended + cohort overlays only when the booker qualifies; otherwise
@@ -2222,28 +2222,6 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
             member portal offer columns or auto-applied dashboard promo codes). Cart bundles and Divine Cart discounts
             still apply at checkout like on the public site.
           </p>
-        ) : null}
-
-        {homeData?.awrp_batch?.id ? (
-          <div
-            className="mb-4 rounded-xl border border-teal-200/90 bg-gradient-to-r from-teal-50/90 via-white/60 to-emerald-50/50 px-3 py-2.5 text-center sm:text-left"
-            data-testid="dashboard-awrp-cohort-banner"
-          >
-            <p className="text-[11px] font-semibold text-teal-950 leading-snug">
-              Your cohort pricing applies here:{' '}
-              <span className="font-bold">
-                {homeData.awrp_batch.label || homeData.awrp_batch.id}
-              </span>
-              {homeData.awrp_batch.label &&
-              homeData.awrp_batch.id &&
-              String(homeData.awrp_batch.label) !== String(homeData.awrp_batch.id) ? (
-                <span className="font-normal text-teal-800/90"> ({homeData.awrp_batch.id})</span>
-              ) : null}
-            </p>
-            {homeData.awrp_batch.notes ? (
-              <p className="text-[10px] text-teal-900/85 mt-1.5 leading-relaxed">{homeData.awrp_batch.notes}</p>
-            ) : null}
-          </div>
         ) : null}
 
         {hasPortalPricingOverlays && portalComboRules.length > 0 && upcomingList.length > 0 ? (

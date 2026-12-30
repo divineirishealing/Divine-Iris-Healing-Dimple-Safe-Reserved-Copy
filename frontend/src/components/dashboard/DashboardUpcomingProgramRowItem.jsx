@@ -542,6 +542,17 @@ export default function DashboardUpcomingProgramRowItem({
     (aq?.included_in_annual_package === true) || qualifiesAnnualPackageSelf,
   );
 
+  /** Cohort batch has no row for this program — show published tier prices instead of ₹0 / loading. */
+  const portalQuoteUseCatalogHero =
+    !websiteCatalogPricing &&
+    portalQuotePipeline &&
+    !includedPkg &&
+    (offerPrice > 0 || price > 0) &&
+    (!quoteForDisplay ||
+      (!quoteForDisplay.program_portal_pricing_override &&
+        Number(quoteForDisplay.self_after_promos ?? 0) <= 0 &&
+        Number(quoteForDisplay.self_unit ?? 0) <= 0));
+
   /**
    * Year-long (Annual) tier with no list price: custom / contact for clients not on the annual package.
    * Annual Program clients (included package) keep normal “included in annual package” copy and cart.
@@ -702,7 +713,7 @@ export default function DashboardUpcomingProgramRowItem({
 
   /** Catalog-only Sacred Home: no GET /dashboard-quote — derive the same total shown in the card UI. */
   const catalogSelectionTotal = useMemo(() => {
-    if (!websiteCatalogPricing) return null;
+    if (!websiteCatalogPricing && !portalQuoteUseCatalogHero) return null;
     const bookerJoins = annualSeatUi?.draft?.bookerJoinsProgram !== false;
     const seatPriceBase = showSpecialPromo ? afterPromo : dashboardSeatUnit;
     const seatPrice =
@@ -724,6 +735,7 @@ export default function DashboardUpcomingProgramRowItem({
       : 0;
   }, [
     websiteCatalogPricing,
+    portalQuoteUseCatalogHero,
     annualSeatUi?.draft?.bookerJoinsProgram,
     showSpecialPromo,
     afterPromo,
@@ -743,7 +755,7 @@ export default function DashboardUpcomingProgramRowItem({
   ]);
 
   const effectiveSelectionTotal =
-    websiteCatalogPricing && catalogSelectionTotal != null
+    (websiteCatalogPricing || portalQuoteUseCatalogHero) && catalogSelectionTotal != null
       ? catalogSelectionTotal
       : quoteForDisplay?.total != null
         ? Math.max(0, Number(quoteForDisplay.total) - crossSellLineDeduction)
@@ -769,7 +781,7 @@ export default function DashboardUpcomingProgramRowItem({
   const portalQuoteAwaitingFamilyTier = quoteForDisplay?._awaitingFamilyPaidTier === true;
   const familyPaidTierQuoteBlocked =
     needsFamilyPaidTier && (guestTierIncomplete || portalQuoteAwaitingFamilyTier);
-  const hasPortalTotal = websiteCatalogPricing
+  const hasPortalTotal = websiteCatalogPricing || portalQuoteUseCatalogHero
     ? Boolean(
         enrollStatus === 'open' &&
           !showContact &&
@@ -1426,9 +1438,14 @@ export default function DashboardUpcomingProgramRowItem({
                       <span className="text-[10px] text-slate-500">Enter your contribution below</span>
                     )}
                   </div>
-                ) : portalQuotePipeline && !websiteCatalogPricing && !includedPkg && !quoteForDisplay && enrollStatus === 'open' ? (
+                ) : portalQuotePipeline &&
+                  !websiteCatalogPricing &&
+                  !includedPkg &&
+                  !quoteForDisplay &&
+                  enrollStatus === 'open' &&
+                  !portalQuoteUseCatalogHero ? (
                   <span className="text-sm text-slate-500">Loading your member rate…</span>
-                ) : portalSelfHeroOffer != null ? (
+                ) : portalSelfHeroOffer != null && !portalQuoteUseCatalogHero ? (
                   <>
                     <span className="text-xl font-bold text-[#D4AF37] tabular-nums">
                       {symbol}{' '}

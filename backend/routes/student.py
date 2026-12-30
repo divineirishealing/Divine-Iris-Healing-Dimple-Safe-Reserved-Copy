@@ -3754,7 +3754,10 @@ async def get_student_home(user: dict = Depends(get_current_student_user)):
             else {"annual": {}, "family": {}, "extended": {}}
         ),
         "dashboard_program_offers": dashboard_program_offers if annual_portal_access_effective else {},
-        "awrp_batch": awrp_batch_payload,
+        # Annual portal clients use global member columns; hide cohort banner metadata on Sacred Home.
+        "awrp_batch": awrp_batch_payload
+        if (not annual_portal_access_effective and awrp_batch_payload)
+        else None,
         "immediate_family": immediate_family,
         "annual_household_peers": annual_household_peers,
         "annual_household_club_ok": annual_household_club_ok,
