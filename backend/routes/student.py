@@ -2940,11 +2940,16 @@ async def dashboard_quote(
     tax_included_estimate = 0.0
     if quote_show_tax and cur == "inr" and gst_pct > 0 and tot > 0:
         tax_included_estimate = round(tot - tot / (1 + gst_pct / 100), 2)
+    booker_annual_portal = _portal_member_column_for_self(
+        client, annual_dashboard_access, cohort_batch_id=portal_cohort_batch
+    )
     return {
         "program_id": program_id,
         "program_title": program.get("title", ""),
         "included_in_annual_package": included,
         "program_portal_pricing_override": bool(program_portal_pricing_override),
+        "annual_dashboard_access": bool(annual_dashboard_access),
+        "booker_annual_portal": bool(booker_annual_portal),
         "awrp_batch_id": batch_id,
         **pricing,
         "annual_household_peer_selected_count": peer_sel,

@@ -450,6 +450,7 @@ export default function DashboardCombinedCheckoutPage() {
   const [clientPreferredPaymentMethod, setClientPreferredPaymentMethod] = useState('');
   const [annualPortalSubtotal, setAnnualPortalSubtotal] = useState(null);
   const [annualQuotesByProgram, setAnnualQuotesByProgram] = useState({});
+  const [portalQuotesLoading, setPortalQuotesLoading] = useState(false);
   const [crossSellRules, setCrossSellRules] = useState([]);
   /** Matches Sacred Home / GET student home — drives roster labels (Linked household vs Annual Family Club). */
   const [bookerAnnualPortalAccess, setBookerAnnualPortalAccess] = useState(false);
@@ -875,8 +876,10 @@ export default function DashboardCombinedCheckoutPage() {
     if (!programItems.length) {
       setAnnualPortalSubtotal(null);
       setAnnualQuotesByProgram({});
+      setPortalQuotesLoading(false);
       return;
     }
+    setPortalQuotesLoading(true);
     Promise.all(
       programItems.map((i) => {
         const { familyIdsCsv, bookerJoins } = dashboardQuoteParamsFromCartItem(i);
@@ -913,11 +916,26 @@ export default function DashboardCombinedCheckoutPage() {
         return;
       }
       setAnnualPortalSubtotal(Math.round(totals.reduce((a, t) => a + t, 0) * 100) / 100);
+    }).finally(() => {
+      if (!cancelled) setPortalQuotesLoading(false);
     });
     return () => {
       cancelled = true;
     };
   }, [annualQuoteDeps, currency, user?.email]);
+
+  const allProgramPortalQuotesReady = useMemo(() => {
+    const programItems = items.filter((i) => i.type === 'program');
+    if (!programItems.length) return true;
+    if (!bookerAnnualPortalAccess) return true;
+    return programItems.every((i) => {
+      const q = annualQuotesByProgram[annualPortalQuoteMapKey(i)];
+      return q && typeof q.self_after_promos === 'number';
+    });
+  }, [items, bookerAnnualPortalAccess, annualQuotesByProgram]);
+
+  /** Public website tier prices — never substitute for annual portal quotes on dashboard checkout. */
+  const allowCatalogPriceFallback = !bookerAnnualPortalAccess;
 
   const naiveSubtotal = items.reduce((sum, item) => sum + getEffectivePrice(item) * item.participants.length, 0);
 
@@ -998,11 +1016,15 @@ export default function DashboardCombinedCheckoutPage() {
   ]);
 
   const subtotal =
-    cartSubtotalFromRoster != null
-      ? cartSubtotalFromRoster
-      : annualPortalSubtotal != null
-        ? annualPortalSubtotal
-        : naiveSubtotal;
+    bookerAnnualPortalAccess && !allProgramPortalQuotesReady
+      ? null
+      : cartSubtotalFromRoster != null
+        ? cartSubtotalFromRoster
+        : annualPortalSubtotal != null
+          ? annualPortalSubtotal
+          : allowCatalogPriceFallback
+            ? naiveSubtotal
+            : null;
   const totalParticipants = items.reduce((sum, i) => sum + i.participants.length, 0);
   /** Default true until /api/settings resolves; false only when admin explicitly hides the field. */
   const showCheckoutPromo = checkoutPromoVisible !== false;
@@ -1022,13 +1044,19 @@ export default function DashboardCombinedCheckoutPage() {
       const portalBase = lineQuote
         ? annualPortalSeatUnitBasePrices(lineQuote, p, guestBucketById, item.participants || [])
         : null;
-      const fallbackOffer = getItemOfferPrice(item);
+      const fallbackOffer = allowCatalogPriceFallback ? getItemOfferPrice(item) : 0;
       const unitOfferRaw = portalBase
         ? toDisplay(portalBase.offer)
-        : fallbackOffer > 0
-          ? fallbackOffer
-          : getItemPrice(item);
-      const unitListRaw = portalBase ? toDisplay(portalBase.list) : getItemPrice(item);
+        : allowCatalogPriceFallback
+          ? fallbackOffer > 0
+            ? fallbackOffer
+            : getItemPrice(item)
+          : 0;
+      const unitListRaw = portalBase
+        ? toDisplay(portalBase.list)
+        : allowCatalogPriceFallback
+          ? getItemPrice(item)
+          : 0;
       return { offer: unitOfferRaw, list: unitListRaw };
     };
     let total = 0;
@@ -1064,15 +1092,19 @@ export default function DashboardCombinedCheckoutPage() {
         const portalBase = lineQuote
           ? annualPortalSeatUnitBasePrices(lineQuote, p, guestBucketById, item.participants || [])
           : null;
-        const fallbackOffer = getItemOfferPrice(item);
+        const fallbackOffer = allowCatalogPriceFallback ? getItemOfferPrice(item) : 0;
         const unitOfferRaw = portalBase
           ? toDisplay(portalBase.offer)
-          : fallbackOffer > 0
-            ? fallbackOffer
-            : getItemPrice(item);
+          : allowCatalogPriceFallback
+            ? fallbackOffer > 0
+              ? fallbackOffer
+              : getItemPrice(item)
+            : 0;
         const unitListRaw = portalBase
           ? toDisplay(portalBase.list)
-          : getItemPrice(item);
+          : allowCatalogPriceFallback
+            ? getItemPrice(item)
+            : 0;
         const baseline = unitOfferRaw > 0 ? unitOfferRaw : unitListRaw;
         const listPart =
           unitOfferRaw > 0 && unitListRaw > unitOfferRaw ? unitListRaw : baseline;
@@ -2032,16 +2064,22 @@ export default function DashboardCombinedCheckoutPage() {
               lineQuote && !selfIncluded
                 ? annualPortalSeatUnitBasePrices(lineQuote, p, guestBucketById, item.participants || [])
                 : null;
+            const awaitingMemberQuote =
+              bookerAnnualPortalAccess && !selfIncluded && !portalBase && !portalQuotesLoading;
             const unitOfferRaw = selfIncluded
               ? 0
               : portalBase
                 ? toDisplay(portalBase.offer)
-                : getItemOfferPrice(item);
+                : allowCatalogPriceFallback
+                  ? getItemOfferPrice(item)
+                  : 0;
             const unitListRaw = selfIncluded
               ? 0
               : portalBase
                 ? toDisplay(portalBase.list)
-                : getItemPrice(item);
+                : allowCatalogPriceFallback
+                  ? getItemPrice(item)
+                  : 0;
             const ahIncludedPeer =
               !selfIncluded &&
               guestBucket === 'annual_household' &&
@@ -2139,6 +2177,10 @@ export default function DashboardCombinedCheckoutPage() {
                     <span className="text-emerald-700 font-semibold text-xs sm:text-sm leading-snug text-right block">
                       Included in annual package
                     </span>
+                  ) : bookerAnnualPortalAccess && portalQuotesLoading && !portalBase ? (
+                    <span className="text-gray-500 text-xs">Loading member rate…</span>
+                  ) : awaitingMemberQuote ? (
+                    <span className="text-amber-800 text-xs">Member rate unavailable — refresh</span>
                   ) : displayPayable > 0 ? (
                     <span className="inline-flex flex-col sm:flex-row sm:items-end sm:gap-1 sm:justify-end">
                       <span className="text-[#D4AF37] font-semibold">
@@ -2194,7 +2236,13 @@ export default function DashboardCombinedCheckoutPage() {
           <div className="flex justify-between text-sm font-medium text-gray-900">
             <span>Subtotal</span>
             <span className="tabular-nums">
-              {symbol} {subtotal.toLocaleString()}
+              {subtotal == null
+                ? bookerAnnualPortalAccess
+                  ? portalQuotesLoading
+                    ? 'Loading member pricing…'
+                    : '—'
+                  : '—'
+                : `${symbol} ${subtotal.toLocaleString()}`}
             </span>
           </div>
           {autoDiscounts.group_discount > 0 && (

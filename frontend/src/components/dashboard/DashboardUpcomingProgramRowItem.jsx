@@ -1418,6 +1418,8 @@ export default function DashboardUpcomingProgramRowItem({
                       <span className="text-[10px] text-slate-500">Enter your contribution below</span>
                     )}
                   </div>
+                ) : portalQuotePipeline && !websiteCatalogPricing && !includedPkg && !quoteForDisplay && enrollStatus === 'open' ? (
+                  <span className="text-sm text-slate-500">Loading your member rate…</span>
                 ) : portalSelfHeroOffer != null ? (
                   <>
                     <span className="text-xl font-bold text-[#D4AF37] tabular-nums">
