@@ -25,6 +25,7 @@ import { useCart, normalizeCartProgramTier } from '../../context/CartContext';
 import { nearestOfferCountdownAcrossPrograms } from '../../lib/effectiveOfferPricing';
 import {
   pickTierIndexForDashboard,
+  resolveSacredHomeAnnualPortalAccess,
   programIncludedInAnnualPackage,
   programTierIsYearLong,
   nonYearLongTierIndices,
@@ -601,10 +602,7 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
 
   useEffect(() => {
     let cancelled = false;
-    const annualPortal =
-      homeData?.annual_portal_access != null
-        ? !!homeData.annual_portal_access
-        : !!(homeData?.annual_member_dashboard || homeData?.subscription_annual_package_signals);
+    const annualPortal = resolveSacredHomeAnnualPortalAccess(homeData);
     axios
       .get(`${API}/api/discounts/settings`)
       .then((r) => {
@@ -711,14 +709,8 @@ export default function DashboardUpcomingFamilySection({ homeData, onRefresh, bo
   const extendedOffer = offers.extended || {};
   /** Subscription / schedule heuristics (year-long tier, modal paths). */
   const isAnnualSubscriber = homeData?.is_annual_subscriber;
-  /**
-   * Effective annual portal pricing (CRM Annual or subscription-shaped package). Matches backend
-   * `annual_portal_access` on GET /student/home.
-   */
-  const annualPortalAccess =
-    homeData?.annual_portal_access != null
-      ? !!homeData.annual_portal_access
-      : !!(homeData?.annual_member_dashboard || homeData?.subscription_annual_package_signals);
+  /** Annual program / Home Coming — portal member column pricing (not public website list). */
+  const annualPortalAccess = resolveSacredHomeAnnualPortalAccess(homeData);
   /** AWRP / existing-batch cohort only when not on Annual+Dashboard portal (matches backend quote merge). */
   const cohortPortalPricing = !!homeData?.awrp_batch?.id && !annualPortalAccess;
   /**

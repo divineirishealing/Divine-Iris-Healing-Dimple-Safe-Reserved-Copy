@@ -5,6 +5,7 @@ import {
   programTierIsYearLong,
   nonYearLongTierIndices,
   pickTierIndexForDashboard,
+  resolveSacredHomeAnnualPortalAccess,
 } from '../dashboardUpcomingHelpers';
 
 const flagship3 = {
@@ -79,6 +80,19 @@ const amrpTiersHidden2Mo = {
     { label: '3 Months', visible_on_website: true },
   ],
 };
+
+describe('resolveSacredHomeAnnualPortalAccess', () => {
+  it('honours explicit annual_portal_access from /student/home', () => {
+    expect(resolveSacredHomeAnnualPortalAccess({ annual_portal_access: true })).toBe(true);
+    expect(resolveSacredHomeAnnualPortalAccess({ annual_portal_access: false })).toBe(false);
+  });
+
+  it('falls back to annual CRM / subscriber signals when access field is absent', () => {
+    expect(resolveSacredHomeAnnualPortalAccess({ is_annual_subscriber: true })).toBe(true);
+    expect(resolveSacredHomeAnnualPortalAccess({ annual_member_dashboard: true })).toBe(true);
+    expect(resolveSacredHomeAnnualPortalAccess({})).toBe(false);
+  });
+});
 
 describe('dashboard tier pickers respect visible_on_website', () => {
   it('nonYearLongTierIndices skips hidden tiers', () => {

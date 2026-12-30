@@ -542,10 +542,11 @@ export default function DashboardUpcomingProgramRowItem({
     (aq?.included_in_annual_package === true) || qualifiesAnnualPackageSelf,
   );
 
-  /** Cohort batch has no row for this program — show published tier prices instead of ₹0 / loading. */
+  /** Cohort-only: batch has no row for this program — published tiers (never for Annual+Dashboard). */
   const portalQuoteUseCatalogHero =
+    cohortPortalQuotePricing &&
+    !annualDashboardAccess &&
     !websiteCatalogPricing &&
-    portalQuotePipeline &&
     !includedPkg &&
     (offerPrice > 0 || price > 0) &&
     (!quoteForDisplay ||

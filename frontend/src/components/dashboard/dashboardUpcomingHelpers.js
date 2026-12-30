@@ -9,6 +9,20 @@ import {
  * Normalize program ids for annual-package checklist matching (matches backend
  * `_canonical_site_program_id_for_annual_pkg`): trim; UUID strings compared case-insensitively.
  */
+/**
+ * Sacred Home + Divine Cart: who receives Annual member portal columns (not public catalog).
+ * Aligns with GET /student/home `annual_portal_access` and backend `_annual_dashboard_access`.
+ */
+export function resolveSacredHomeAnnualPortalAccess(homeData) {
+  if (!homeData) return false;
+  if (homeData.annual_portal_access != null) return !!homeData.annual_portal_access;
+  return !!(
+    homeData.annual_member_dashboard ||
+    homeData.subscription_annual_package_signals ||
+    homeData.is_annual_subscriber
+  );
+}
+
 export function canonicalSiteProgramId(raw) {
   const s = String(raw ?? '').trim();
   if (!s) return '';

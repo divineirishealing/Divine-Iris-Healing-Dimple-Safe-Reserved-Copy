@@ -42,7 +42,10 @@ import {
   RECONCILE_CART_FROM_CHECKOUT_KEY,
   effectiveParticipantEmail,
 } from '../lib/dashboardCartPrefill';
-import { programIncludedInAnnualPackage } from '../components/dashboard/dashboardUpcomingHelpers';
+import {
+  programIncludedInAnnualPackage,
+  resolveSacredHomeAnnualPortalAccess,
+} from '../components/dashboard/dashboardUpcomingHelpers';
 import { catalogPayAsYouWishMinimumInr } from '../lib/payAsYouWish';
 import { resolveEffectiveOffer, resolveProgramOffer } from '../lib/effectiveOfferPricing';
 import { programUsesCatalogDurationTiersFromCartItem } from '../lib/programTierVisibility';
@@ -601,11 +604,7 @@ export default function DashboardCombinedCheckoutPage() {
         setPortalSelf(prefillRes.data?.self || null);
         setClientIndiaPricing(h.client_india_pricing || null);
         setClientPreferredPaymentMethod(String(h.preferred_payment_method || '').trim());
-        const ap =
-          h.annual_portal_access != null
-            ? !!h.annual_portal_access
-            : !!(h.annual_member_dashboard || h.subscription_annual_package_signals);
-        setBookerAnnualPortalAccess(ap);
+        setBookerAnnualPortalAccess(resolveSacredHomeAnnualPortalAccess(h));
       })
       .catch(() => {});
     return () => {
@@ -673,11 +672,7 @@ export default function DashboardCombinedCheckoutPage() {
           ? settingsRes.data.annual_package_included_program_ids
           : [];
         const upcoming = home.upcoming_programs || [];
-        const annualAccess =
-          home.annual_portal_access != null
-            ? !!home.annual_portal_access
-            : !!(home.annual_member_dashboard || home.subscription_annual_package_signals);
-        setBookerAnnualPortalAccess(annualAccess);
+        setBookerAnnualPortalAccess(resolveSacredHomeAnnualPortalAccess(home));
         const enrollableGuests = mergeEnrollableGuestsForPortalCart(home);
         const bucketLookupMembers = guestBucketLookupMembersFromHome(home);
         const snap = readUpcomingDashboardSession(email);
