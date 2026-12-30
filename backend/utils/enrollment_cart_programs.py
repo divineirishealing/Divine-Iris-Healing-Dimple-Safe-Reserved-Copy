@@ -98,13 +98,21 @@ def _match_participant_seat_row(participant: dict, seat_rows: list) -> Optional[
         return None
     pem = (participant.get("email") or "").strip().lower()
     pname = _normalize_person_name_key(participant.get("name") or "")
-    for ps in seat_rows:
-        if not isinstance(ps, dict):
-            continue
-        if pem and pem == (ps.get("participant_email") or "").strip().lower():
-            return ps
-        if pname and pname == _normalize_person_name_key(ps.get("participant_name") or ""):
-            return ps
+    # Name first — bookers often use one email for every participant on the form.
+    if pname:
+        for ps in seat_rows:
+            if not isinstance(ps, dict):
+                continue
+            if pname == _normalize_person_name_key(ps.get("participant_name") or ""):
+                return ps
+    if pem:
+        email_hits = [
+            ps
+            for ps in seat_rows
+            if isinstance(ps, dict) and pem == (ps.get("participant_email") or "").strip().lower()
+        ]
+        if len(email_hits) == 1:
+            return email_hits[0]
     return None
 
 
@@ -289,6 +297,29 @@ def apply_participant_seat_prices(enrollment: dict, pricing_lines: List[dict]) -
             p["seat_pricing_bucket"] = bucket
 
 
+def _normalize_seat_name(name: str) -> str:
+    return " ".join((name or "").strip().lower().split())
+
+
+def _stored_participant_seats_need_booker_fixup(enrollment: dict, stored: list) -> bool:
+    """Re-quote when a non-booker was tagged as annual self seat (shared contact email)."""
+    bname = _normalize_seat_name((enrollment or {}).get("booker_name") or "")
+    if not bname:
+        return False
+    for row in stored or []:
+        if not isinstance(row, dict):
+            continue
+        for seat in row.get("participant_seats") or []:
+            if not isinstance(seat, dict):
+                continue
+            if str(seat.get("pricing_bucket") or "").lower() != "self":
+                continue
+            sname = _normalize_seat_name(seat.get("participant_name") or "")
+            if sname and sname != bname:
+                return True
+    return False
+
+
 def _stored_breakdown_needs_requote(stored: list) -> bool:
     """Old rows used line_total ÷ seats (e.g. 932.4); re-quote when per-person seats are missing."""
     if not stored:
@@ -436,6 +467,7 @@ async def cart_pricing_lines_for_enrollment(
         and stored
         and _enrollment_uses_portal_dashboard_quote(enrollment, txn)
         and not _stored_breakdown_needs_requote(stored)
+        and not _stored_participant_seats_need_booker_fixup(enrollment, stored)
     ):
         lines = [_norm_pricing_line(x) for x in stored if isinstance(x, dict)]
         apply_participant_seat_prices(enrollment, lines)

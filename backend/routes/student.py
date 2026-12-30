@@ -2419,7 +2419,6 @@ def _participant_seat_rows_for_program_line(
     if not enrollment:
         return []
     pid = (program_id or "").strip()
-    booker_email = (enrollment.get("booker_email") or "").strip().lower()
     name_to_guest: Dict[str, dict] = {}
     for grow in fam_by_row.values():
         key = _normalize_guest_name(grow.get("name") or "")
@@ -2436,7 +2435,7 @@ def _participant_seat_rows_for_program_line(
         pname = _normalize_guest_name(p.get("name") or "")
         bucket = "plain"
         price = 0.0
-        if include_self and pem and pem == booker_email:
+        if include_self and _enrollment_participant_is_booker(p, enrollment):
             bucket = "self"
             price = _unit_price_for_pricing_bucket(pricing, "self")
         else:
@@ -2621,6 +2620,24 @@ def _normalize_guest_name(name: str) -> str:
     return " ".join((name or "").strip().lower().split())
 
 
+def _enrollment_participant_is_booker(participant: dict, enrollment: dict) -> bool:
+    """Booker seat is the named booker — not every participant who shares the contact email."""
+    if not participant or not enrollment:
+        return False
+    booker_email = (enrollment.get("booker_email") or "").strip().lower()
+    pem = (participant.get("email") or "").strip().lower()
+    pname = _normalize_guest_name(participant.get("name") or "")
+    bname = _normalize_guest_name(enrollment.get("booker_name") or "")
+    if bname and pname:
+        return pname == bname
+    rel = (participant.get("relationship") or "").strip().lower()
+    if rel in ("self", "myself", "me"):
+        return True
+    if booker_email and pem == booker_email and not bname:
+        return True
+    return False
+
+
 def _infer_portal_cart_lines_from_participants(enrollment: dict, client: dict) -> List[dict]:
     """Rebuild cart lines for legacy enrollments (before portal_cart_lines was persisted)."""
     participants = [p for p in (enrollment.get("participants") or []) if isinstance(p, dict)]
@@ -2652,8 +2669,7 @@ def _infer_portal_cart_lines_from_participants(enrollment: dict, client: dict) -
             pid,
             {"program_id": pid, "tier_index": int(p.get("tier_index") or 0), "family_member_ids": [], "booker_joins": False},
         )
-        pem = (p.get("email") or "").strip().lower()
-        if booker_email and pem == booker_email:
+        if _enrollment_participant_is_booker(p, enrollment):
             row["booker_joins"] = True
             continue
         pname = _normalize_guest_name(p.get("name") or "")

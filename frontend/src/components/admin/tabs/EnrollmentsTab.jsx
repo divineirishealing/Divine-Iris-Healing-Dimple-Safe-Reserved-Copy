@@ -264,10 +264,15 @@ function participantBookedSeatPrice(p, e) {
     const pem = String(p.email || '').trim().toLowerCase();
     const pname = normalizeSeatNameKey(p.name);
     const hit = seats.find((s) => {
-      const se = String(s.participant_email || '').trim().toLowerCase();
       const sn = normalizeSeatNameKey(s.participant_name);
-      return (pem && se && pem === se) || (pname && sn && pname === sn);
-    });
+      return pname && sn && pname === sn;
+    }) || (() => {
+      const emailHits = seats.filter((s) => {
+        const se = String(s.participant_email || '').trim().toLowerCase();
+        return pem && se && pem === se;
+      });
+      return emailHits.length === 1 ? emailHits[0] : null;
+    })();
     if (hit && hit.seat_price != null && !Number.isNaN(Number(hit.seat_price)) && Number(hit.seat_price) > 0) {
       return { amount: Number(hit.seat_price), currency: hit.currency || pl.currency };
     }
