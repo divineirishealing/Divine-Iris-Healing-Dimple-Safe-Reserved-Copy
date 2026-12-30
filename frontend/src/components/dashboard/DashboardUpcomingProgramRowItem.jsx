@@ -554,6 +554,19 @@ export default function DashboardUpcomingProgramRowItem({
         Number(quoteForDisplay.self_after_promos ?? 0) <= 0 &&
         Number(quoteForDisplay.self_unit ?? 0) <= 0));
 
+  /** Portal quote is for a different tier index — show this tier's catalog price until fetch catches up. */
+  const portalQuoteStaleForTier =
+    hasTiers &&
+    !websiteCatalogPricing &&
+    portalQuotePipeline &&
+    !includedPkg &&
+    quoteForDisplay &&
+    quoteForDisplay._uiTier != null &&
+    quoteForDisplay._uiTier !== tierIdxForDisplay;
+
+  const showCatalogHeroWhileQuoteSyncs =
+    portalQuoteUseCatalogHero || portalQuoteStaleForTier;
+
   /**
    * Year-long (Annual) tier with no list price: custom / contact for clients not on the annual package.
    * Annual Program clients (included package) keep normal “included in annual package” copy and cart.
@@ -714,7 +727,7 @@ export default function DashboardUpcomingProgramRowItem({
 
   /** Catalog-only Sacred Home: no GET /dashboard-quote — derive the same total shown in the card UI. */
   const catalogSelectionTotal = useMemo(() => {
-    if (!websiteCatalogPricing && !portalQuoteUseCatalogHero) return null;
+    if (!websiteCatalogPricing && !showCatalogHeroWhileQuoteSyncs) return null;
     const bookerJoins = annualSeatUi?.draft?.bookerJoinsProgram !== false;
     const seatPriceBase = showSpecialPromo ? afterPromo : dashboardSeatUnit;
     const seatPrice =
@@ -736,7 +749,7 @@ export default function DashboardUpcomingProgramRowItem({
       : 0;
   }, [
     websiteCatalogPricing,
-    portalQuoteUseCatalogHero,
+    showCatalogHeroWhileQuoteSyncs,
     annualSeatUi?.draft?.bookerJoinsProgram,
     showSpecialPromo,
     afterPromo,
@@ -756,7 +769,7 @@ export default function DashboardUpcomingProgramRowItem({
   ]);
 
   const effectiveSelectionTotal =
-    (websiteCatalogPricing || portalQuoteUseCatalogHero) && catalogSelectionTotal != null
+    (websiteCatalogPricing || showCatalogHeroWhileQuoteSyncs) && catalogSelectionTotal != null
       ? catalogSelectionTotal
       : quoteForDisplay?.total != null
         ? Math.max(0, Number(quoteForDisplay.total) - crossSellLineDeduction)
@@ -782,7 +795,7 @@ export default function DashboardUpcomingProgramRowItem({
   const portalQuoteAwaitingFamilyTier = quoteForDisplay?._awaitingFamilyPaidTier === true;
   const familyPaidTierQuoteBlocked =
     needsFamilyPaidTier && (guestTierIncomplete || portalQuoteAwaitingFamilyTier);
-  const hasPortalTotal = websiteCatalogPricing || portalQuoteUseCatalogHero
+  const hasPortalTotal = websiteCatalogPricing || showCatalogHeroWhileQuoteSyncs
     ? Boolean(
         enrollStatus === 'open' &&
           !showContact &&
@@ -1444,9 +1457,9 @@ export default function DashboardUpcomingProgramRowItem({
                   !includedPkg &&
                   !quoteForDisplay &&
                   enrollStatus === 'open' &&
-                  !portalQuoteUseCatalogHero ? (
+                  !showCatalogHeroWhileQuoteSyncs ? (
                   <span className="text-sm text-slate-500">Loading your member rate…</span>
-                ) : portalSelfHeroOffer != null && !portalQuoteUseCatalogHero ? (
+                ) : portalSelfHeroOffer != null && !showCatalogHeroWhileQuoteSyncs ? (
                   <>
                     <span className="text-xl font-bold text-[#D4AF37] tabular-nums">
                       {symbol}{' '}

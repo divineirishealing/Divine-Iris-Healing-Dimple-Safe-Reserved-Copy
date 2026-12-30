@@ -853,6 +853,8 @@ export default function DashboardUpcomingFamilySection({
   const familyRowCount = members.length + otherMembers.length + annualPeersDraft.length;
 
   const restoredUpcomingRef = useRef(false);
+  const quoteTierKeyRef = useRef('');
+  const quoteProgramsKeyRef = useRef('');
   /** False until Sacred Home session is read from sessionStorage — avoids autosave wiping tiers/attendance with empty initial state. */
   const [upcomingSessionHydrated, setUpcomingSessionHydrated] = useState(false);
 
@@ -1364,7 +1366,13 @@ export default function DashboardUpcomingFamilySection({
       return;
     }
     let cancelled = false;
-  let debounceTimer;
+    let debounceTimer;
+    const tierChanged = quoteTierKeyRef.current !== dashboardTierKey;
+    const programsChanged = quoteProgramsKeyRef.current !== prefetchProgramsKey;
+    const delay =
+      tierChanged || programsChanged ? 0 : DASHBOARD_QUOTE_DEBOUNCE_MS;
+    quoteTierKeyRef.current = dashboardTierKey;
+    quoteProgramsKeyRef.current = prefetchProgramsKey;
 
     const guestTierGroups = (p, idList, draft, uiTier, needsFamilyPaidTier) => {
       const m = new Map();
@@ -1434,7 +1442,7 @@ export default function DashboardUpcomingFamilySection({
               if (programTierIsYearLong(p, t)) {
                 return {
                   id: p.id,
-                  data: { _awaitingFamilyPaidTier: true, program_id: p.id },
+                  data: { _awaitingFamilyPaidTier: true, program_id: p.id, _uiTier: uiTier },
                   requestKey,
                 };
               }
@@ -1502,7 +1510,10 @@ export default function DashboardUpcomingFamilySection({
           if (parts.some((x) => !x.data)) {
             return { id: p.id, data: null, requestKey };
           }
-          const merged = mergeDashboardQuoteResponses(p, parts);
+          const merged = {
+            ...mergeDashboardQuoteResponses(p, parts),
+            _uiTier: uiTier,
+          };
           return { id: p.id, data: merged, requestKey };
         })()
       )
@@ -1519,7 +1530,7 @@ export default function DashboardUpcomingFamilySection({
     });
     };
 
-    debounceTimer = window.setTimeout(runQuotePrefetch, DASHBOARD_QUOTE_DEBOUNCE_MS);
+    debounceTimer = window.setTimeout(runQuotePrefetch, delay);
     return () => {
       cancelled = true;
       if (debounceTimer) window.clearTimeout(debounceTimer);
